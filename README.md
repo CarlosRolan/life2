@@ -14,9 +14,36 @@ Es un recordatorio para ti dentro de unos meses, para abrir el proyecto y contin
 
 # 🌐 0. Versión web y despliegue en Vercel
 
-- `app.py`: API Flask. `POST /api/turn` recibe el tablero y devuelve las fases del turno y las posiciones nuevas. No guarda estado.
-- `public/`: la página web (HTML, CSS y JavaScript, sin compilación).
-- `vercel.json` y `.python-version`: configuración del despliegue.
+El proyecto tiene dos partes separadas:
+
+| Carpeta | Qué es |
+| --- | --- |
+| `backend/` | **El backend del juego**: motor de la simulación y API. Es la parte principal del repo. |
+| `frontend/` | La página web. Solo habla con el backend por la API, así que se puede cambiar o sustituir sin tocar el motor. |
+
+`app.py` une las dos partes. Está en la raíz porque Vercel lo busca ahí, igual que `requirements.txt`, `vercel.json` y `.python-version`.
+
+## API
+
+`POST /api/turn` calcula un turno. No guarda estado: el cliente envía dónde está cada organismo.
+
+```json
+{"width": 12, "height": 12, "organisms": [{"id": 0, "row": 3, "col": 5}]}
+```
+
+Las filas y columnas empiezan en 0. El tablero va de 2 a 30 por lado. Si algo no es válido responde `400` con `{"error": "..."}`.
+
+La respuesta tiene `organisms` (posiciones nuevas) y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
+
+| `phase` | `events` |
+| --- | --- |
+| `intentions` | `choices` (celda elegida por cada uno), `conflicts` (celdas en disputa), `blocked` (sin salida) |
+| `conflicts` | `resolved`: `cell`, `winner` y `losers` de cada disputa |
+| `moves` | `moves`: `organism`, `from` y `to` |
+
+`intentions` y `conflicts` se repiten mientras queden disputas.
+
+## Uso
 
 Ejecutar en local (abre http://localhost:5000):
 
@@ -39,30 +66,27 @@ Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. 
 
 ```
 /proyecto/
-├── life2-back/              # Entorno virtual (venv)
-│   ├── bin/
-│   ├── lib/
-│   ├── pyvenv.cfg
-│   └── ...
+├── app.py                   # Une backend y frontend (entrada de Vercel)
 ├── requirements.txt
-├── simulation_output.txt
-└── src/
-    ├── __init__.py          # Marca 'src' como paquete
-    ├── main.py              # Entry point del backend
-    ├── cmd/
-    │   ├── cmd.py
-    │   └── __init__.py
-    ├── logic/
-    │   ├── cellPolicy.py
-    │   ├── gridcell.py
-    │   ├── grid.py
-    │   ├── simulation.py
-    │   └── __init__.py
-    ├── organism/
-    │   ├── organism.py
-    │   └── __init__.py
-    └── utils/
-        └── __init__.py      # Añadido para tratar utils como paquete
+├── vercel.json
+├── backend/                 # BACKEND
+│   ├── api.py               # API HTTP
+│   ├── main.py              # Versión de terminal
+│   ├── cmd/
+│   │   └── cmd.py           # Colores y salida por consola
+│   ├── logic/
+│   │   ├── cellPolicy.py    # Transiciones de estado de las celdas
+│   │   ├── gridcell.py
+│   │   ├── grid.py
+│   │   └── simulation.py    # Fases del turno
+│   ├── organism/
+│   │   └── organism.py
+│   └── tests/
+├── frontend/                # FRONTEND
+│   ├── index.html
+│   ├── style.css
+│   └── app.js
+└── life2-back/              # Entorno virtual (venv), no se sube a Git
 ```
 
 ## 📌 ¿Por qué existen los `__init__.py`?
@@ -72,14 +96,14 @@ Estos archivos son necesarios para que Python trate las carpetas como **paquetes
 Gracias a ellos, puedes usar imports como:
 
 ```python
-from src.logic.grid import Grid
-from src.organism.organism import Organism
+from backend.logic.grid import Grid
+from backend.organism.organism import Organism
 ```
 
 Si faltan, Python no reconoce esas carpetas como paquetes → aparecerían errores como:
 
 ```
-ModuleNotFoundError: No module named 'src'
+ModuleNotFoundError: No module named 'backend'
 ```
 
 ---
@@ -118,14 +142,14 @@ En proyectos con paquetes, eso rompe los imports.
 La forma correcta de ejecutar el backend es SIEMPRE:
 
 ```bash
-python -m src.main
+python -m backend.main
 ```
 
-Desde la raíz del proyecto (no desde /src).
+Desde la raíz del proyecto (no desde /backend).
 
 Esto hace que:
 
-- `src` sea reconocido como paquete.
+- `backend` sea reconocido como paquete.
 - Funcione toda la jerarquía de imports.
 
 ---
@@ -143,7 +167,7 @@ En `.vscode/launch.json`:
             "type": "debugpy",
             "request": "launch",
 
-            "module": "src.main",
+            "module": "backend.main",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/life2-back/bin/python",
 
@@ -161,7 +185,7 @@ Esto permite:
 
 - Ejecutar con **F5**.
 - Usar SIEMPRE tu venv.
-- Ejecución limpia y correcta del paquete `src`.
+- Ejecución limpia y correcta del paquete `backend`.
 - Breakpoints, debugging, variables, etc.
 
 ---
@@ -215,12 +239,12 @@ __pycache__/
 
 # 🎯 7. Resumen Rápido a Futuro
 
-- Ejecuta siempre con **F5** (debug) o `python -m src.main`.
+- Ejecuta siempre con **F5** (debug) o `python -m backend.main`.
 - Nunca uses “Run Python File” del editor.
 - Mantén tus `__init__.py`.
 - Guarda todo el caché en `.pycache/`.
 - Tu entorno virtual está en `life2-back/` (ignorado por Git).
-- La raíz del proyecto es la carpeta donde están `src/` y `life2-back/`.
+- La raíz del proyecto es la carpeta donde están `backend/` y `life2-back/`.
 
 ---
 

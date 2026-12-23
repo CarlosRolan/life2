@@ -2,7 +2,7 @@
 from enum import Enum
 from typing import Dict, Callable, Any, Optional, Tuple
 
-from src.cmd.cmd import DEFAULT_CELL_SYMBOL, log, my_debug
+from backend.cmd.cmd import DEFAULT_CELL_SYMBOL, log, my_debug
 from .gridcell import CellState, GridCell
 
 """    
@@ -117,7 +117,7 @@ def _set_arrow_from_origin(cell: GridCell, origin: Tuple[int,int]) -> None:
         raise ValueError("Origin must be provided to set arrow symbol.")
     try:
         # Import local para evitar ciclos si lo mueves
-        from src.cmd.cmd import calculate_cmd_arrow
+        from backend.cmd.cmd import calculate_cmd_arrow
         arrow = calculate_cmd_arrow(origin, cell.position)
         cell.set_cmd_symbol(arrow)
     except Exception:

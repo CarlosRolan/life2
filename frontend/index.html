@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life2, simulación de organismos</title>
+<meta name="description" content="Organismos que eligen celda, compiten por ella y se mueven, turno a turno.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="stage">
+    <svg id="board" role="group" aria-label="Tablero de la simulación"></svg>
+
+    <ul class="legend">
+      <li><i class="NOT_FREE"></i>En espera</li>
+      <li><i class="MOVING_OUT"></i>Se va a mover</li>
+      <li><i class="WINNER"></i>Gana la celda</li>
+      <li><i class="LOSER"></i>Pierde y vuelve a elegir</li>
+      <li><i class="BLOCKED"></i>Sin salida</li>
+      <li><i class="CONFLICT"></i>Celda en disputa</li>
+    </ul>
+
+    <form id="settings">
+      <div>
+        <label for="size">Tablero <output id="size-value"></output></label>
+        <input id="size" type="range" min="4" max="30" value="12">
+      </div>
+      <div>
+        <label for="count">Organismos <output id="count-value"></output></label>
+        <input id="count" type="range" min="1" max="72" value="30">
+      </div>
+      <div>
+        <label for="speed">Velocidad <output id="speed-value"></output></label>
+        <input id="speed" type="range" min="1" max="5" value="3">
+      </div>
+      <button type="submit">Empezar de nuevo</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <header>
+      <h1>Life2</h1>
+      <p id="turn">Turno 0</p>
+    </header>
+    <p id="status" role="status"></p>
+    <div class="actions">
+      <button id="play" class="primary" type="button">Reproducir</button>
+      <button id="step" type="button">Avanzar un turno</button>
+    </div>
+
+    <section id="info" aria-live="polite">
+      <p id="info-empty">Pulsa un organismo para ver su información.</p>
+      <div id="info-card" hidden>
+        <h2 id="info-title"></h2>
+        <button id="info-close" type="button">Cerrar</button>
+        <dl id="info-fields"></dl>
+      </div>
+    </section>
+
+    <section class="history">
+      <h2>Registro de turnos</h2>
+      <p id="log-empty">Aquí se guarda lo que pasa en cada fase de cada turno.</p>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+<noscript>Activa JavaScript para ver la simulación.</noscript>
+<script src="/app.js"></script>
+</body>
+</html>

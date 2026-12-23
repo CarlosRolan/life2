@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Optional, Tuple, TYPE_CHECKING
 
-from src.cmd.cmd import ColorCmd, my_debug
+from backend.cmd.cmd import ColorCmd, my_debug
 if TYPE_CHECKING:
     from ..organism.organism import Organism
 

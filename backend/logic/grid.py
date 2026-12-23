@@ -1,8 +1,8 @@
 import random
 from typing import List, Optional, Tuple
 
-from src.cmd.cmd import ColorCmd, log, my_debug
-from src.organism.organism import Organism
+from backend.cmd.cmd import ColorCmd, log, my_debug
+from backend.organism.organism import Organism
 from .gridcell import CellState, GridCell
 
 class Grid:

@@ -42,6 +42,36 @@ class TurnTest(unittest.TestCase):
                 # Todos se mueven una celda, salvo los que no tienen salida
                 self.assertEqual(distance, 0 if org_id in blocked else 1, f"seed {seed}")
 
+    def test_events_explain_the_turn(self):
+        for seed in range(100):
+            random.seed(seed)
+            body = random_turn(8, 6, random.randint(1, 40))
+            data = self.client.post("/api/turn", json=body).get_json()
+            deciding = {o["id"] for o in body["organisms"]}
+            blocked, disputed = set(), {}
+            for frame in data["frames"]:
+                events = frame["events"]
+                if frame["phase"] == "intentions":
+                    chose = {c["organism"] for c in events["choices"]}
+                    self.assertEqual(chose | set(events["blocked"]), deciding)
+                    blocked |= set(events["blocked"])
+                    disputed = {(c["cell"]["row"], c["cell"]["col"]): c["organisms"] for c in events["conflicts"]}
+                elif frame["phase"] == "conflicts":
+                    self.assertEqual(len(events["resolved"]), len(disputed))
+                    deciding = set()
+                    for item in events["resolved"]:
+                        rivals = disputed[item["cell"]["row"], item["cell"]["col"]]
+                        self.assertCountEqual([item["winner"], *item["losers"]], rivals)
+                        deciding |= set(item["losers"])
+
+            before = {o["id"]: (o["row"], o["col"]) for o in body["organisms"]}
+            after = {o["id"]: (o["row"], o["col"]) for o in data["organisms"]}
+            moves = data["frames"][-1]["events"]["moves"]
+            self.assertEqual({m["organism"] for m in moves}, before.keys() - blocked)
+            for move in moves:
+                self.assertEqual((move["from"]["row"], move["from"]["col"]), before[move["organism"]])
+                self.assertEqual((move["to"]["row"], move["to"]["col"]), after[move["organism"]])
+
     def test_invalid_bodies_return_400(self):
         org = {"id": 0, "row": 0, "col": 0}
         for body in (

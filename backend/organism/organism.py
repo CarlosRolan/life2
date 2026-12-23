@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Tuple
 
-from src.logic.gridcell import CellState, GridCell
+from backend.logic.gridcell import CellState, GridCell
 
 class OrgState(Enum):
     READY = 0

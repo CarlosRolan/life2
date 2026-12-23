@@ -1,7 +1,7 @@
 import sys
 import os
 
-from src.logic.gridcell import CellState, GridCell
+from backend.logic.gridcell import CellState, GridCell
 
 # Añadir el directorio raíz del proyecto al path
 current = os.path.dirname(os.path.abspath(__file__))

@@ -1,7 +1,7 @@
 import random
 from typing import Callable, List, Tuple, Dict, Optional
 
-from src.cmd.cmd import ColorCmd, calculate_cmd_arrow, log, my_debug
+from backend.cmd.cmd import ColorCmd, calculate_cmd_arrow, log, my_debug
 
 from .grid import Grid
 from ..organism.organism import Organism
@@ -14,8 +14,9 @@ class Simulation:
     and the turn-based update logic.
     """
 
-    def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str], None]] = None) :
+    def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str, dict], None]] = None) :
         # Se llama al terminar cada fase del turno ("intentions", "conflicts", "moves")
+        # con el nombre de la fase y un dict que explica lo que ha pasado en ella
         self._on_phase = on_phase
         
         self._turn = 0
@@ -35,9 +36,16 @@ class Simulation:
         
     # PRIVATE METHODS
     
-    def _notify_phase(self, phase: str):
+    def _notify_phase(self, phase: str, details: dict):
         if self._on_phase:
-            self._on_phase(phase)
+            self._on_phase(phase, details)
+    
+    def _intentions_details(self, orgs: List[Organism]) -> dict:
+        return {
+            "choices": dict(self._chosen_moves),
+            "conflicts": {pos: list(org_ids) for pos, org_ids in self._conflicts.items()},
+            "blocked": [org.id for org in orgs if org.id not in self._chosen_moves],
+        }
     
     def _get_org_in_grid(self, org_id: int):
         return self._grid.get_organism_by_id(org_id)
@@ -195,6 +203,7 @@ class Simulation:
         i = 0
         
         list_orgs_loosers = []
+        resolved = []
         
             
         for conflict_pos, list_orgs_id_in_conflict in self._conflicts.copy().items():
@@ -206,6 +215,7 @@ class Simulation:
             
             # Sacamos el ganador de la lista de ids en conflicto
             list_orgs_id_in_conflict.remove(winner_org_id)
+            resolved.append({"cell": conflict_pos, "winner": winner_org_id, "losers": list(list_orgs_id_in_conflict)})
             
             #Añadimos a COMFIRMED EL GANADOR DEL CONFLICTO
             self._comfirmed_moves[conflict_pos] = winner_org_id
@@ -239,12 +249,12 @@ class Simulation:
         # Los perdedores se recalculan cuando TODOS los conflictos de la ronda estan resueltos,
         # porque sus nuevos movimientos pueden generar mas conflictos
         self.pritn_grid_state()
-        self._notify_phase("conflicts")
+        self._notify_phase("conflicts", {"resolved": resolved})
         
         log("LIST_ORG_LOOSERS_ROUND", list_orgs_loosers)
         log("Calculating now moves for LOOSERS")
         self.calculate_intentions_2(list_orgs_loosers)
-        self._notify_phase("intentions")
+        self._notify_phase("intentions", self._intentions_details(list_orgs_loosers))
             
     def apply_moves_2(self):
         log("Hay que aplicar acciones ", self._comfirmed_moves)
@@ -281,14 +291,18 @@ class Simulation:
         
         self._comfirmed_moves.clear()
         self.calculate_intentions_2(self._grid._organisms)  
-        self._notify_phase("intentions")
+        self._notify_phase("intentions", self._intentions_details(self._grid._organisms))
         
         while self._conflicts:   
             log(f"{ColorCmd.RED}CONFLICTS-PHASE IN TURN:{self._turn}-[START]------------------------){ColorCmd.RESET}")   
             self.resolve_conflicts_2()
         
+        moves = [
+            {"organism": org_id, "from": self._get_org_in_grid(org_id).position, "to": pos}
+            for pos, org_id in self._comfirmed_moves.items()
+        ]
         self.apply_moves_2()
-        self._notify_phase("moves")
+        self._notify_phase("moves", {"moves": moves})
     
     
     def random_cell_chose(pos_list: List[Tuple]):
