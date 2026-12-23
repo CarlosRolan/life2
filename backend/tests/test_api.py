@@ -214,6 +214,17 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(combat_stat(organism, cell, "dispute_strength").total, 3)
         self.assertEqual(combat_stat(organism, cell, "max_energy").total, 20)
 
+    def test_browsers_cannot_keep_old_page_files(self):
+        html = self.client.get("/").get_data(as_text=True)
+        for name in ("app.js", "graphic.js", "style.css"):
+            self.assertRegex(html, rf'"/{name}\?v=[0-9a-f]{{12}}"')
+        old = {"If-Modified-Since": "Sat, 20 Oct 2018 01:46:40 GMT"}
+        for path in ("/", "/app.js", "/style.css", "/favicon.svg"):
+            response = self.client.get(path, headers=old)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("Last-Modified", response.headers)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+
     def test_config_explains_every_stat(self):
         config = self.client.get("/api/config").get_json()
         stats = {stat["id"]: stat for stat in config["races"][0]["stats"]}
@@ -247,9 +258,6 @@ class TurnTest(unittest.TestCase):
     def test_page_is_served(self):
         for path in ("/", "/app.js", "/style.css", "/favicon.svg"):
             with self.client.get(path) as response:
-                self.assertEqual(response.status_code, 200)
-                modified = response.headers["Last-Modified"]
-            with self.client.get(path, headers={"If-Modified-Since": modified}) as response:
                 self.assertEqual(response.status_code, 200)
 
 
