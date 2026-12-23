@@ -82,11 +82,11 @@ header { display: flex; justify-content: space-between; align-items: baseline; }
   min-height: 34rem;
 }
 
-#info { padding: .75rem 1rem; background: #f3f5ff; border-radius: .75rem; }
-#info-card { display: grid; grid-template-columns: 1fr auto; align-items: center; }
-#info-card[hidden] { display: none; }
-#info-close { min-height: 2rem; padding: 0 .6rem; border-width: 1px; font-size: .875rem; }
-#info-fields { grid-column: 1 / -1; display: grid; grid-template-columns: 8.5rem 1fr; margin: .5rem 0 0; font-size: .9375rem; line-height: 1.4; }
+#info { position: relative; flex: none; padding: .75rem 1rem; background: #f3f5ff; border-radius: .75rem; }
+#info.open { min-height: 3.5rem; }
+#info.open #info-title, #info.open #info-empty { padding-right: 5rem; }
+#info-close { position: absolute; top: .75rem; right: .75rem; min-height: 2rem; padding: 0 .6rem; border-width: 1px; font-size: .875rem; }
+#info-fields { display: grid; grid-template-columns: 8.5rem 1fr; margin: .5rem 0 0; font-size: .9375rem; line-height: 1.4; }
 #info-fields dt { color: #4a5889; }
 #info-fields dd { margin: 0; font-variant-numeric: tabular-nums; }
 #info-fields .pending { color: #5d6a96; font-style: italic; }
@@ -112,6 +112,12 @@ select { width: 100%; min-height: 2.5rem; margin: .25rem 0 .5rem; padding: 0 .5r
 .notice { margin: .25rem 0 .5rem; padding: .4rem .6rem; border-radius: .4rem; background: #ffe3a1; }
 .notice[hidden] { display: none; }
 
+.zoom { display: flex; justify-content: center; gap: .5rem; margin-top: .75rem; }
+.zoom button { min-height: 2.25rem; padding: 0 .75rem; border-width: 1px; }
+#board.zoomed { cursor: grab; }
+#tab-settings, .mobile-only { display: none; }
+
+.controls { display: flex; flex-direction: column; gap: 1rem; }
 .stepper { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .75rem; }
 .stepper button { min-height: 2.25rem; padding: 0 .75rem; border-width: 1px; font-size: .875rem; }
 .stepper p { font-size: .9375rem; line-height: 1.3; text-align: center; }
@@ -170,6 +176,7 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
 }
 button:hover { background: #cbd5f2; }
 button.primary { background: var(--ink); color: #fff; min-width: 7.5rem; }
@@ -204,27 +211,116 @@ main.debugging #settings button { grid-column: 1 / -1; }
   main.debugging .view { max-height: 32rem; }
 }
 
+/* Móvil y tableta: el tablero arriba, y abajo una barra fija con los controles y los paneles */
 @media (max-width: 64rem) {
-  main, main.debugging { display: flex; flex-direction: column; align-items: stretch; gap: 1.25rem; padding: 1rem; }
-  /* Mientras se eligen celdas, el tablero no se pierde de vista al bajar a los controles */
-  #board.picking { position: sticky; top: 0; z-index: 1; }
-  #debugger { position: static; flex-direction: column; order: 1; max-height: none; }
+  main, main.debugging {
+    --safe: env(safe-area-inset-bottom, 0px);
+    --tabs: calc(3.25rem + var(--safe));
+    --controls: 5.25rem;
+    --sheet: 38dvh;
+    --dock-left: 0px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .75rem;
+    padding: calc(.75rem + env(safe-area-inset-top, 0px)) 1rem calc(var(--tabs) + var(--controls) + 1rem);
+  }
+  main.picking { --controls: 0px; }
+  main.sheet-open { padding-bottom: calc(var(--tabs) + var(--controls) + var(--sheet) + 1rem); }
+
+  .stage, .panel { display: contents; }
+  .stage > *, .panel > * { order: 2; }
+  .panel > header { order: 0; align-items: center; justify-content: flex-start; gap: 1rem; min-height: 2.75rem; }
+  header p { text-align: left; font-size: .875rem; }
+  h1 { font-size: 1.75rem; }
+  #turn { font-size: 1rem; }
+  .zoom { position: absolute; top: calc(.75rem + env(safe-area-inset-top, 0px)); right: 1rem; margin: 0; gap: .25rem; }
+  .zoom button { min-width: 2.75rem; min-height: 2.75rem; padding: 0 .5rem; font-size: .875rem; }
+
+  #board { order: 1; max-width: min(100%, 100dvh - var(--tabs) - var(--controls) - 5rem); border-radius: .75rem; touch-action: pan-y; }
+  #board.zoomed, #board.picking { touch-action: none; }
+  main.sheet-open #board {
+    position: sticky;
+    top: .5rem;
+    z-index: 1;
+    max-width: min(100%, 100dvh - var(--tabs) - var(--controls) - var(--sheet) - 5rem);
+  }
+  #layer-legend { order: 1; margin: 0; }
+  #status { order: 1; min-height: 0; }
+  .races-line, .legend { justify-content: flex-start; margin: 0; }
+
+  .tabs, .controls, .view, #info.open { position: fixed; left: var(--dock-left); right: 0; }
+  .tabs {
+    bottom: 0;
+    z-index: 4;
+    height: var(--tabs);
+    padding-bottom: var(--safe);
+    border: 0;
+    background: #f3f5ff;
+  }
+  .tabs button { min-width: 0; height: 100%; border-radius: 0; font-size: .875rem; }
+  #tab-settings { display: block; }
+  .mobile-only { display: inline; }
+  .controls {
+    bottom: var(--tabs);
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-content: center;
+    gap: .25rem .4rem;
+    height: var(--controls);
+    padding: 0 .75rem;
+    border-top: 1px solid #b4c0e6;
+    background: #f3f5ff;
+  }
+  main.picking .controls { display: none; }
+  .actions:has(#play), .stepper { display: contents; }
+  .controls button { min-width: 0; min-height: 3rem; padding: 0 .25rem; font-size: .875rem; line-height: 1.15; }
+  .controls #phase-name { order: 0; grid-column: 1 / -1; font-size: .875rem; }
+  #phase-previous { order: 1; }
+  #play { order: 2; }
+  #step { order: 3; }
+  #phase-next { order: 4; }
+
+  .view, #info.open {
+    bottom: calc(var(--tabs) + var(--controls));
+    z-index: 2;
+    height: var(--sheet);
+    min-height: 0;
+    padding: 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 1rem 1rem 0 0;
+    background: var(--page);
+    box-shadow: 0 -.25rem 1.25rem #16234f40;
+  }
+  #info.open { z-index: 3; background: #f3f5ff; }
+  #info-close { min-height: 2.75rem; }
+  select { min-height: 2.75rem; font-size: 1rem; }
+
+  form, main.debugging #settings { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  #debugger { position: static; flex-direction: column; max-height: none; margin-top: 1.5rem; }
   #debugger-toggle { writing-mode: horizontal-tb; min-height: 2.75rem; }
   #debugger-toggle[aria-expanded="true"] { border-radius: .6rem .6rem 0 0; }
   #debugger-content { width: auto; border-radius: 0 0 .6rem .6rem; }
-  #board { max-width: min(100%, 40rem); }
-  .legend { justify-content: flex-start; }
-  .stage { display: contents; }
-  .stage > * { order: 1; }
-  #board { order: 0; }
-  .panel { position: static; height: auto; min-height: 0; }
-  .view { flex: none; max-height: 32rem; }
-  .races-line { justify-content: flex-start; margin: 0; }
-  h1 { font-size: 2.25rem; }
 }
 
-@media (max-width: 40rem) {
-  form, main.debugging #settings { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+/* Móvil tumbado: el tablero a la izquierda y todo lo demás a la derecha */
+@media (max-width: 64rem) and (max-height: 32rem) and (orientation: landscape) {
+  main, main.debugging, main.sheet-open {
+    --dock-left: 50vw;
+    --sheet: calc(100dvh - var(--tabs) - var(--controls));
+    padding-right: calc(50vw + 1rem);
+    padding-bottom: 1rem;
+    padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+  }
+  .zoom { right: calc(50vw + 1rem); }
+  #board, main.sheet-open #board { max-width: min(100%, 100dvh - 5rem); }
+}
+
+@media (max-width: 23rem) {
+  h1 { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

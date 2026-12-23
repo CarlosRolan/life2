@@ -82,6 +82,8 @@ La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a
 
 - **Mecánicas**: `backend/logic/rules.py`. La página muestra sola las que añadas ahí.
 - **Razas y estadísticas**: `backend/organism/race.py`. El total de cada estadística es la base más sus mejoras.
+- **Versión móvil**: hasta 64rem de ancho, `frontend/style.css` pone el tablero arriba y una barra fija abajo. Los paneles pasan a ser una hoja que se abre y se cierra, y la partida se ajusta en la pestaña Ajustes (`syncLayout`, en `frontend/app.js`).
+- **App instalable**: `frontend/manifest.webmanifest` y `frontend/icons/`. No funciona sin conexión, porque cada turno se calcula en el backend.
 - **Ambiente**: `backend/logic/environment.py`. Comida y temperatura.
 - **Tipos de celda**: `backend/logic/terrain.py`. Cada tipo dice si mata, qué habilidad pide para entrar y cómo modifica el combate. Su dibujo está en `TERRAIN_MARKS`, en `frontend/app.js`.
 - **Combate** (sin hacer): `backend/logic/combat.py` ya calcula las estadísticas de un organismo con los modificadores de su celda.
