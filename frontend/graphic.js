@@ -20,8 +20,6 @@ const MARGIN = 0.35;
 const OUTLINE_POINTS = 12;
 // Tope de gotas, burbujas y ondas a la vez, para que el móvil no se atasque
 const MAX_PARTICLES = 500;
-// Puntos dorados que se dibujan como mucho dentro de un organismo: uno por unidad de energía
-const MAX_GRAINS = 10;
 // Cómo se ve cada muerte: lo que dura en milisegundos y el color que toma el cuerpo
 const DEATHS = {
   hunger: { lasts: 1300, tint: "#5b5a50" },
@@ -153,9 +151,9 @@ class GraphicBoard {
     const delay = Math.random() * 0.25 * swim;
     Object.assign(cell, { fromX: goal.x, fromY: goal.y, toX: x, toY: y });
     Object.assign(cell, { startsAt: now + delay, travel: swim - delay, stiffness: 13 / Math.max(0.3, swim / 1000) });
-    // La energía que se ve dentro cambia al final del turno, tras las peleas y la comida
+    // La energía, que decide lo delgado que se ve, cambia al final del turno, tras las peleas y la comida
     Object.assign(cell, { energy, energyAt: now + duration * 0.75 });
-    if (!duration) Object.assign(cell, { x, y, vx: 0, vy: 0, grains: energy });
+    if (!duration) Object.assign(cell, { x, y, vx: 0, vy: 0, shownEnergy: energy });
   }
 
   // --- Efectos ---
@@ -221,13 +219,13 @@ class GraphicBoard {
     const random = (low, high) => low + Math.random() * (high - low);
     return {
       x, y, vx: 0, vy: 0,
-      energy: 0, grains: 0, energyAt: 0,
+      energy: 0, shownEnergy: 0, energyAt: 0,
       fromX: x, fromY: y, toX: x, toY: y, startsAt: 0, travel: 0, stiffness: 10,
       angle: random(0, 6.3),
       radius: random(0.27, 0.36),
       phase: random(0, 100),
       pace: random(0.8, 1.25),
-      granules: Array.from({ length: MAX_GRAINS }, (_, i) => ({ angle: i * 2.4 + random(-0.3, 0.3), distance: random(0.4, 0.72), radius: random(0.08, 0.12) })),
+      granules: Array.from({ length: 5 }, () => ({ angle: random(0, 6.3), distance: random(0.25, 0.7), radius: random(0.05, 0.11) })),
     };
   }
 
@@ -315,7 +313,7 @@ class GraphicBoard {
         if (!cell.burst) this.die(cell, now);
         cell.burst = true;
       }
-      if (now > cell.energyAt) cell.grains += (cell.energy - cell.grains) * Math.min(1, elapsed * 5);
+      if (now > cell.energyAt) cell.shownEnergy += (cell.energy - cell.shownEnergy) * Math.min(1, elapsed * 5);
       const goal = GraphicBoard.goal(cell, now);
       const t = (now / 1000) * cell.pace + cell.phase;
       if (cell.lunge) {
@@ -526,7 +524,7 @@ class GraphicBoard {
     const swell = { hunger: -0.5, combat: 0.6, heat: 0.45, cold: 0, deadly_cell: -0.3 }[cell.death] || 0;
     const wrinkle = cell.death === "hunger" || cell.death === "deadly_cell" ? 1 + 3 * dying : 1;
     // Con poca energía adelgaza y tiembla
-    const weak = clamp(1 - cell.grains / 3);
+    const weak = clamp(1 - cell.shownEnergy / 3);
     const gulp = pulse(now, cell.gulpAt, 450);
     const hurt = cell.hurtAt && now > cell.hurtAt ? clamp(1 - (now - cell.hurtAt) / 500) : 0;
     const speed = Math.min(1, Math.hypot(cell.vx, cell.vy) / 2.5);
@@ -607,21 +605,19 @@ class GraphicBoard {
     context.beginPath();
     context.ellipse(-radius * 0.3 * speed, radius * 0.08 * Math.sin(t), radius * 0.36, radius * 0.28, 0.4, 0, 6.3);
     context.fill();
-    // Un grano dorado por cada unidad de energía
-    context.fillStyle = "#ffd95a";
-    cell.granules.forEach((grain, i) => {
-      const lit = clamp(cell.grains - i);
-      if (!lit) return;
-      const angle = grain.angle + t * 0.25;
-      context.globalAlpha = 0.95 * alpha;
-      context.beginPath();
-      context.arc(
-        Math.cos(angle) * grain.distance * radius * stretch,
-        Math.sin(angle) * grain.distance * radius * 0.85,
-        grain.radius * radius * 1.5 * lit, 0, 6.3,
-      );
-      context.fill();
-    });
+    if (detailed) {
+      context.globalAlpha = 0.28 * alpha;
+      for (const granule of cell.granules) {
+        const angle = granule.angle + t * 0.25;
+        context.beginPath();
+        context.arc(
+          Math.cos(angle) * granule.distance * radius * stretch,
+          Math.sin(angle) * granule.distance * radius * 0.85,
+          granule.radius * radius * 1.6, 0, 6.3,
+        );
+        context.fill();
+      }
+    }
     if (cell.death === "cold" && dying) {
       // Agujas de hielo que crecen desde el centro
       context.globalAlpha = alpha;
