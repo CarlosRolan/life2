@@ -23,9 +23,9 @@ body {
 
 main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28rem;
-  gap: 2.5rem;
-  max-width: 88rem;
+  grid-template-columns: auto minmax(0, 1fr) 28rem;
+  gap: 2rem;
+  max-width: 94rem;
   margin: 0 auto;
   padding: 2rem;
   align-items: start;
@@ -95,10 +95,25 @@ header { display: flex; justify-content: space-between; align-items: baseline; }
 .tabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
 
 .view { flex: 1; min-height: 14rem; overflow-y: auto; font-size: .9375rem; }
+#debugger { position: sticky; top: 2rem; display: flex; max-height: calc(100vh - 4rem); }
+#debugger-toggle { writing-mode: vertical-rl; min-height: 0; padding: 1rem .5rem; }
+#debugger-toggle[aria-expanded="true"] { background: var(--ink); color: #fff; border-radius: .6rem 0 0 .6rem; }
+#debugger-content { width: 18rem; padding: 1rem; overflow-y: auto; border: 2px solid var(--ink); border-radius: 0 .6rem .6rem 0; font-size: .9375rem; }
+#debugger-content[hidden] { display: none; }
+#debugger-content h2:not(:first-child), #debugger-content h3 { margin-top: 1.25rem; }
+#debugger-content h3 { margin-bottom: .25rem; font-size: 1rem; }
+#debugger-content .hint { color: #4a5889; }
+#debugger-content .actions { margin-top: .75rem; }
+.notice { margin: .25rem 0 .5rem; padding: .4rem .6rem; border-radius: .4rem; background: #ffe3a1; }
+.notice[hidden] { display: none; }
+
+.stepper { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .75rem; }
+.stepper button { min-height: 2.25rem; padding: 0 .75rem; border-width: 1px; font-size: .875rem; }
+.stepper p { font-size: .9375rem; line-height: 1.3; text-align: center; }
+header p { text-align: right; line-height: 1.3; }
+#points { display: block; }
+
 .view h2 { margin: 1.5rem 0 .25rem; }
-.view .hint { color: #4a5889; }
-.view .actions { margin-top: .75rem; }
-.view [aria-pressed] { margin-top: .5rem; }
 #zone { margin-top: 1rem; }
 
 .swatch { display: inline-block; width: .95rem; height: .95rem; margin-right: .5rem; border: 1.5px solid var(--ink); border-radius: 50%; vertical-align: -.1em; }
@@ -106,6 +121,10 @@ header { display: flex; justify-content: space-between; align-items: baseline; }
 .races-line button { min-height: 2.25rem; padding: 0 .75rem; border-width: 1px; }
 
 #view-races article > h2 { margin-top: 0; }
+.upgrade { display: grid; grid-template-columns: 1fr auto; column-gap: 1rem; align-items: center; padding: .75rem 0; border-top: 1px solid #b4c0e6; }
+.upgrade h3 { margin: 0; font-size: 1rem; }
+.upgrade p { grid-column: 1; color: #4a5889; }
+.upgrade button { grid-column: 2; grid-row: 1 / 3; min-height: 2.5rem; }
 table { width: 100%; margin-top: 1rem; border-collapse: collapse; }
 caption { padding-bottom: .25rem; text-align: left; font-weight: 600; }
 th, td { padding: .3rem .5rem .3rem 0; border-top: 1px solid #b4c0e6; text-align: left; vertical-align: top; }
@@ -126,6 +145,8 @@ td { font-variant-numeric: tabular-nums; }
 #log ol > li { margin-bottom: .6rem; }
 #log ol > li::marker { font-weight: 600; }
 #log h3 { margin: 0; font-size: inherit; font-weight: 600; }
+#log ol > li[aria-current] { margin-left: -.5rem; padding: .4rem .5rem; border-radius: .5rem; background: #f3f5ff; }
+#log .show-phase { min-height: 0; margin-left: .6rem; padding: 0 .5rem; border-width: 1px; font-size: .8125rem; }
 #log ul { margin: .15rem 0 0; padding: 0; list-style: none; }
 #log .ref { display: inline; min-height: 0; padding: 0 .3rem; border: 0; border-radius: .3rem; background: #c6d1f1; font-size: .875rem; }
 #log .ref:hover { background: #aebde9; }
@@ -153,11 +174,12 @@ button:disabled { opacity: .5; cursor: default; }
 
 form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 1.5rem; align-items: center; }
 label { display: flex; justify-content: space-between; }
-output { font-weight: 600; font-variant-numeric: tabular-nums; }
+output { flex: none; margin-left: .5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; margin: .25rem 0 0; accent-color: var(--ink); }
 
 .legend { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem 1.25rem; margin: 1rem 0; padding: 0; font-size: .875rem; }
 .legend li { display: flex; align-items: center; gap: .4rem; }
+.legend li[hidden] { display: none; }
 .legend i { width: .95rem; height: .95rem; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--waiting); }
 .legend .MOVING_OUT { background: var(--moving); }
 .legend .WINNER { background: var(--winner); }
@@ -166,8 +188,21 @@ input[type="range"] { width: 100%; margin: .25rem 0 0; accent-color: var(--ink);
 .legend .CONFLICT { background: var(--conflict); border-radius: 2px; }
 .legend .FOOD { width: .7rem; height: .7rem; background: var(--food); }
 
+main.debugging #settings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+main.debugging #settings button { grid-column: 1 / -1; }
+
+@media (max-width: 84rem) {
+  main.debugging { grid-template-columns: auto minmax(0, 1fr); }
+  main.debugging .panel { grid-column: 1 / -1; position: static; height: auto; }
+  main.debugging .view { max-height: 32rem; }
+}
+
 @media (max-width: 64rem) {
-  main { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: 1rem; }
+  main, main.debugging { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: 1rem; }
+  #debugger { position: static; flex-direction: column; order: 1; max-height: none; }
+  #debugger-toggle { writing-mode: horizontal-tb; min-height: 2.75rem; }
+  #debugger-toggle[aria-expanded="true"] { border-radius: .6rem .6rem 0 0; }
+  #debugger-content { width: auto; border-radius: 0 0 .6rem .6rem; }
   #board { max-width: min(100%, 40rem); }
   .legend { justify-content: flex-start; }
   .stage { display: contents; }
@@ -180,7 +215,7 @@ input[type="range"] { width: 100%; margin: .25rem 0 0; accent-color: var(--ink);
 }
 
 @media (max-width: 40rem) {
-  form { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  form, main.debugging #settings { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

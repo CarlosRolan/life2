@@ -15,6 +15,15 @@ const STATES = {
   BLOCKED: "Sin salida",
 };
 
+const PHASES = {
+  food: "aparece comida",
+  intentions: "eligen celda",
+  conflicts: "se resuelven las disputas",
+  moves: "se mueven",
+  eating: "comen",
+  idle: "no pasa nada",
+};
+
 // Datos de la ficha. Los que el motor aún no tiene salen como "Not implemented yet":
 // cuando la API los envíe en cada organismo, aparecerán solos.
 const FIELDS = [
@@ -34,7 +43,10 @@ const FIELDS = [
 const COUNTERS = ["age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost"];
 const FIRST_RACE = "basic";
 
-let races = new Map(); // id -> raza que describe el backend
+let baseRaces = []; // razas sin mejoras, como las describe el backend
+let races = new Map(); // id -> raza con las mejoras compradas
+let shopUpgrades = [];
+let startingPoints = 0;
 let activeRules = {};
 let food = new Set(); // celdas con comida, como "fila,columna"
 const cellProbabilities = new Map(); // celdas con probabilidad propia, de 0 a 100
@@ -52,8 +64,13 @@ const stat = (organism, id) => races.get(organism.race).stats.find((s) => s.id =
 let size, organisms, turn, nodes, marks, zones, foodLayer, pickLayer;
 let states; // id -> estado en la fase que se está viendo
 let selected = null;
+let current = null; // turno que se está viendo: resultado del backend y fase actual
 let playing = false;
-let busy = false;
+let playback = 0; // cambia al pausar, para que la reproducción anterior se detenga
+let loading = false; // esperando un turno del backend
+let points = 0;
+let levels = {}; // raza -> mejora -> nivel comprado
+let buying = false;
 let game = 0; // cambia al empezar de nuevo, para descartar turnos a medias
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -137,7 +154,11 @@ function place(organism) {
 
 function restart() {
   game++;
-  setPlaying(false);
+  current = null;
+  points = startingPoints;
+  levels = {};
+  races = new Map(baseRaces.map((race) => [race.id, race]));
+  stop();
   const newSize = Number($("size").value);
   if (newSize !== size) {
     // Las celdas elegidas solo valen para el tablero en el que se eligieron
@@ -179,8 +200,10 @@ function restart() {
     place(organism);
   }
   pickLayer = svg("g", {}, board);
+  drawFood();
   drawZones();
   showRaces();
+  showShop();
   $("log").replaceChildren();
   $("log-empty").hidden = false;
   showInfo();
@@ -210,6 +233,7 @@ function drawFrame(frame) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function describe({ phase, events }) {
+  if (phase === "idle") return "No ha pasado nada: las mecánicas que mueven el turno están desactivadas.";
   if (phase === "food") return `Aparece comida en ${plural(events.spawned.length, "celda", "celdas")}.`;
   if (phase === "eating") return `${plural(events.meals.length, "organismo ha comido", "organismos han comido")}.`;
   if (phase === "moves") {
@@ -240,6 +264,9 @@ function organismRefs(ids) {
 }
 
 function explainPhase({ phase, events }, isFirstChoice) {
+  if (phase === "idle") {
+    return { title: "No pasa nada", summary: "Activa alguna mecánica en el Debugger panel.", lines: [] };
+  }
   if (phase === "food") {
     return {
       title: "Aparece comida",
@@ -285,49 +312,69 @@ function explainPhase({ phase, events }, isFirstChoice) {
   };
 }
 
-function renderPhase(phase, index, phases) {
-  const isFirstChoice = phases.findIndex((p) => p.phase === "intentions") === index;
+function renderPhase(record, index) {
+  const phase = record.phases[index];
+  const isFirstChoice = record.phases.findIndex((p) => p.phase === "intentions") === index;
   const { title, summary, lines } = explainPhase(phase, isFirstChoice);
-  return element(
-    "li",
-    {},
-    element("h3", {}, title),
+  const item = element("li", {}, element("h3", {}, title));
+  if (current?.record === record) {
+    if (current.index === index) item.setAttribute("aria-current", "step");
+    const show = element("button", { type: "button", className: "show-phase" }, "Ver en el tablero");
+    show.addEventListener("click", () => {
+      stop();
+      showPhase(index);
+    });
+    item.firstChild.append(show);
+  }
+  item.append(
     element("p", {}, summary),
     element("ul", {}, ...lines.map((line) => element("li", {}, ...line))),
   );
+  return item;
 }
 
 // Añade un turno al registro. Las fases solo se dibujan con el turno abierto,
 // para que una partida larga no llene la página de elementos.
 function logTurn(number) {
-  const phases = [];
-  const summary = element("span", {});
-  const list = element("ol", {});
-  const entry = element("details", { open: true }, element("summary", {}, `Turno ${number}`, summary), list);
-  const render = () => list.replaceChildren(...(entry.open ? phases.map(renderPhase) : []));
-  entry.addEventListener("toggle", render);
+  const record = { phases: [], summary: element("span", {}), list: element("ol", {}) };
+  record.entry = element(
+    "details",
+    { open: true },
+    element("summary", {}, `Turno ${number}`, record.summary),
+    record.list,
+  );
+  record.entry.addEventListener("toggle", () => renderRecord(record));
 
   const latest = $("log").firstElementChild;
   if (latest) latest.open = false;
-  $("log").prepend(entry);
+  $("log").prepend(record.entry);
   $("log-empty").hidden = true;
+  return record;
+}
 
-  return (frame) => {
-    phases.push({ phase: frame.phase, events: frame.events });
-    const disputes = phases.reduce((total, p) => total + (p.events.conflicts?.length ?? 0), 0);
-    const meals = phases.find((p) => p.phase === "eating")?.events.meals.length ?? 0;
-    summary.textContent = `${plural(disputes, "disputa", "disputas")}, ${plural(meals, "comida", "comidas")}`;
-    if (entry.open) list.append(renderPhase(phases.at(-1), phases.length - 1, phases));
-  };
+function renderRecord(record) {
+  const { phases, entry, list, summary } = record;
+  const disputes = phases.reduce((total, p) => total + (p.events.conflicts?.length ?? 0), 0);
+  const eating = phases.find((p) => p.phase === "eating");
+  summary.textContent =
+    plural(disputes, "disputa", "disputas") +
+    (eating ? `, ${plural(eating.events.meals.length, "comida", "comidas")}` : "");
+  list.replaceChildren(...(entry.open ? phases.map((_, index) => renderPhase(record, index)) : []));
 }
 
 // --- Comida ---
 
 function drawFood() {
+  showFoodStatus();
   foodLayer.replaceChildren();
   for (const { row, col } of [...food].map(cellOf)) {
     svg("circle", { class: "food", r: 0.17, cx: col + 0.5, cy: row + 0.5 }, foodLayer);
   }
+}
+
+function showFoodStatus() {
+  $("food-off").hidden = activeRules.food_spawn;
+  $("legend-food").hidden = !activeRules.food_spawn && food.size === 0;
 }
 
 function drawZones() {
@@ -499,7 +546,10 @@ function showRules(rules) {
       });
       if (rule.implemented) {
         activeRules[rule.id] = rule.default;
-        input.addEventListener("change", () => (activeRules[rule.id] = input.checked));
+        input.addEventListener("change", () => {
+          activeRules[rule.id] = input.checked;
+          showFoodStatus();
+        });
       }
       return element(
         "div",
@@ -512,9 +562,67 @@ function showRules(rules) {
   );
 }
 
+// --- Tienda ---
+
+function showShop() {
+  $("points").textContent = plural(points, "punto", "puntos");
+  $("shop").replaceChildren(
+    ...[...races.values()].map((race) =>
+      element(
+        "article",
+        {},
+        element("h2", {}, swatch(race), `Raza ${race.name}`),
+        ...shopUpgrades.map((upgrade) => shopItem(race, upgrade)),
+      ),
+    ),
+  );
+}
+
+function shopItem(race, upgrade) {
+  const level = levels[race.id]?.[upgrade.id] ?? 0;
+  const cost = upgrade.costs[level];
+  const maxed = cost === undefined;
+  const button = element(
+    "button",
+    { type: "button", disabled: maxed || cost > points || buying },
+    maxed ? "Al máximo" : `Comprar por ${plural(cost, "punto", "puntos")}`,
+  );
+  button.addEventListener("click", () => buy(race.id, upgrade.id));
+  return element(
+    "div",
+    { className: "upgrade" },
+    element("h3", {}, upgrade.name),
+    element("p", {}, `${upgrade.stat}: +${upgrade.amount} por nivel. Nivel ${level} de ${upgrade.costs.length}.`),
+    button,
+  );
+}
+
+async function buy(race, upgrade) {
+  if (buying) return;
+  buying = true;
+  showShop();
+  const started = game;
+  const spentFrom = points;
+  try {
+    const result = await post("/api/upgrade", { race, upgrade, points, levels: levels[race] ?? {} });
+    if (started !== game) return;
+    points += result.points - spentFrom; // puede haber ganado puntos mientras tanto
+    levels[race] = result.levels;
+    races.set(race, result.race);
+    showInfo();
+    showRaces();
+  } catch (error) {
+    console.error(error);
+    if (started === game) say("No se pudo comprar la mejora. Comprueba la conexión y vuelve a intentarlo.", true);
+  } finally {
+    buying = false;
+    showShop();
+  }
+}
+
 // --- Pestañas ---
 
-const TABS = ["history", "races", "rules", "food"];
+const TABS = ["history", "races", "shop"];
 
 function openTab(name) {
   for (const tab of TABS) {
@@ -522,92 +630,148 @@ function openTab(name) {
     $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
     $(`view-${tab}`).hidden = tab !== name;
   }
-  if (name !== "food" && picking) setPicking(false);
 }
 
-async function requestTurn() {
-  const response = await fetch("/api/turn", {
+function toggleDebugger(open) {
+  $("debugger-toggle").setAttribute("aria-expanded", open);
+  $("debugger-content").hidden = !open;
+  document.querySelector("main").classList.toggle("debugging", open);
+  if (!open && picking) setPicking(false);
+}
+
+// --- Turnos y fases ---
+
+async function post(url, body) {
+  const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      width: size,
-      height: size,
-      organisms,
-      rules: activeRules,
-      food: [...food].map(cellOf),
-      food_probability: Number($("food-probability").value) / 100,
-      cell_food_probabilities: [...cellProbabilities].map(([key, percent]) => ({
-        ...cellOf(key),
-        probability: percent / 100,
-      })),
-    }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
 
-async function runTurn() {
-  if (busy) return;
-  busy = true;
-  $("step").disabled = true;
-  const current = game;
+const requestTurn = () =>
+  post("/api/turn", {
+    width: size,
+    height: size,
+    organisms,
+    rules: activeRules,
+    upgrades: levels,
+    food: [...food].map(cellOf),
+    food_probability: Number($("food-probability").value) / 100,
+    cell_food_probabilities: [...cellProbabilities].map(([key, percent]) => ({
+      ...cellOf(key),
+      probability: percent / 100,
+    })),
+  });
+
+const turnFinished = () => !current || current.index === current.result.frames.length - 1;
+
+// Pone el tablero como estaba al terminar una fase del turno actual. Siempre se
+// calcula desde el principio del turno, así que sirve para avanzar y para volver.
+function showPhase(index) {
+  const { result, before, record } = current;
+  const frame = result.frames[index];
+  const seen = result.frames.slice(0, index + 1);
+  current.index = index;
+
+  organisms = before.organisms.map((organism) => ({ ...organism }));
+  food = new Set(before.food);
+  for (const { events } of seen) {
+    for (const move of events.moves ?? []) {
+      Object.assign(organisms.find((o) => o.id === move.organism), move.to);
+    }
+    events.spawned?.forEach((cell) => food.add(keyOf(cell)));
+    events.meals?.forEach((meal) => food.delete(keyOf(meal.cell)));
+  }
+  // Los contadores del turno (edad, energía...) se ven al terminarlo
+  if (turnFinished()) {
+    organisms = result.organisms;
+    if (!current.rewarded) {
+      current.rewarded = true;
+      points += result.points_earned;
+      showShop();
+    }
+  }
+
+  if (index === record.phases.length) record.phases.push({ phase: frame.phase, events: frame.events });
+  renderRecord(record);
+  drawFood();
+  drawFrame(frame);
+  organisms.forEach(place);
+  say(describe(frame));
+  showInfo();
+  showRaces();
+  showControls();
+}
+
+// Pasa a la fase siguiente. Si el turno ha terminado, pide otro al backend.
+async function nextPhase() {
+  if (loading) return;
+  if (!turnFinished()) {
+    showPhase(current.index + 1);
+    return;
+  }
+  loading = true;
+  showControls();
+  const started = game;
   try {
     const result = await requestTurn();
-    if (current !== game) return;
-
+    if (started !== game) return;
+    if (result.frames.length === 0) result.frames.push({ phase: "idle", events: {}, cells: [] });
     turn++;
     $("turn").textContent = `Turno ${turn}`;
-    const logPhase = logTurn(turn);
-    if (result.frames.length === 0) {
-      say("No ha pasado nada: todas las mecánicas están desactivadas.");
-      await wait(PHASE_MS[$("speed").value]);
-      if (current !== game) return;
-    }
-    for (const frame of result.frames) {
-      frame.events.spawned?.forEach((cell) => food.add(keyOf(cell)));
-      frame.events.meals?.forEach((meal) => food.delete(keyOf(meal.cell)));
-      drawFood();
-      drawFrame(frame);
-      logPhase(frame);
-      say(describe(frame));
-      if (frame.phase === "moves") {
-        for (const move of frame.events.moves) {
-          Object.assign(organisms.find((o) => o.id === move.organism), move.to);
-        }
-        organisms.forEach(place);
-      }
-      showInfo();
-      await wait(PHASE_MS[$("speed").value]);
-      if (current !== game) return;
-    }
-    organisms = result.organisms;
-    food = new Set(result.food.map(keyOf));
-    showInfo();
-    showRaces();
+    const previous = current?.record;
+    current = { result, before: { organisms, food }, record: logTurn(turn), index: -1, rewarded: false };
+    if (previous) renderRecord(previous);
+    showPhase(0);
   } catch (error) {
     console.error(error);
-    if (current !== game) return;
-    setPlaying(false);
-    say("No se pudo calcular el turno. Comprueba la conexión y pulsa «Avanzar un turno».", true);
+    if (started !== game) return;
+    stop();
+    say("No se pudo calcular el turno. Comprueba la conexión y vuelve a intentarlo.", true);
   } finally {
-    busy = false;
-    $("step").disabled = playing;
+    loading = false;
+    showControls();
   }
 }
 
-function setPlaying(value) {
-  playing = value;
+// Recorre las fases solo hasta que se pausa o, con untilTurnEnd, hasta acabar el turno
+async function play(untilTurnEnd = false) {
+  const mine = ++playback;
+  playing = true;
+  showControls();
+  while (playback === mine) {
+    await nextPhase();
+    if (playback !== mine) return;
+    if (untilTurnEnd && !loading && turnFinished()) return stop();
+    await wait(PHASE_MS[$("speed").value]);
+  }
+}
+
+function stop() {
+  playback++;
+  playing = false;
+  showControls();
+}
+
+function showControls() {
   $("play").textContent = playing ? "Pausar" : "Reproducir";
-  $("step").disabled = playing || busy;
+  $("step").textContent = turnFinished() ? "Avanzar un turno" : "Terminar el turno";
+  $("step").disabled = playing || loading;
+  $("phase-next").disabled = playing || loading;
+  $("phase-previous").disabled = playing || loading || !current || current.index === 0;
+  $("phase-name").textContent = current
+    ? `Fase ${current.index + 1} de ${current.result.frames.length}: ${PHASES[current.result.frames[current.index].phase]}`
+    : "Sin empezar";
 }
 
-async function play() {
-  setPlaying(true);
-  while (playing) {
-    // Si queda un turno a medias, se espera a que termine
-    if (busy) await wait(50);
-    else await runTurn();
-  }
+// En el registro, baja hasta la fase que se está viendo
+function scrollToPhase() {
+  const view = $("view-history");
+  const item = view.querySelector("[aria-current]");
+  if (item) view.scrollTop += item.getBoundingClientRect().top - view.getBoundingClientRect().top - 8;
 }
 
 function syncSettings() {
@@ -620,8 +784,17 @@ function syncSettings() {
   $("zone-probability-value").textContent = `${$("zone-probability").value} %`;
 }
 
-$("play").addEventListener("click", () => (playing ? setPlaying(false) : play()));
-$("step").addEventListener("click", runTurn);
+$("play").addEventListener("click", () => (playing ? stop() : play()));
+$("step").addEventListener("click", () => play(true));
+$("phase-next").addEventListener("click", async () => {
+  await nextPhase();
+  scrollToPhase();
+});
+$("phase-previous").addEventListener("click", () => {
+  showPhase(current.index - 1);
+  scrollToPhase();
+});
+$("debugger-toggle").addEventListener("click", () => toggleDebugger($("debugger-content").hidden));
 $("info-close").addEventListener("click", () => select(null));
 $("settings").addEventListener("input", (event) => {
   syncSettings();
@@ -665,7 +838,9 @@ async function start() {
     const response = await fetch("/api/config");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const config = await response.json();
-    races = new Map(config.races.map((race) => [race.id, race]));
+    baseRaces = config.races;
+    shopUpgrades = config.upgrades;
+    startingPoints = config.starting_points;
     $("food-probability").value = Math.round(config.food_probability * 100);
     showRules(config.rules);
   } catch (error) {
@@ -675,14 +850,11 @@ async function start() {
   }
   openTab("history");
   syncSettings();
+  for (const control of document.querySelectorAll(CONTROLS)) control.disabled = false;
   restart();
-  for (const control of document.querySelectorAll("#play, #step, #settings input, #settings button")) {
-    control.disabled = false;
-  }
 }
 
 // Hasta tener la configuración del backend no hay partida que controlar
-for (const control of document.querySelectorAll("#play, #step, #settings input, #settings button")) {
-  control.disabled = true;
-}
+const CONTROLS = "#play, #step, .stepper button, #settings input, #settings button, #debugger button";
+for (const control of document.querySelectorAll(CONTROLS)) control.disabled = true;
 start();

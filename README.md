@@ -25,7 +25,7 @@ El proyecto tiene dos partes separadas:
 
 ## API
 
-`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística), las mecánicas y la probabilidad de comida por defecto.
+`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística), las mecánicas, la tienda y los valores por defecto.
 
 `POST /api/turn` calcula un turno. No guarda estado: el cliente envía el tablero entero y recibe cómo queda.
 
@@ -37,7 +37,8 @@ El proyecto tiene dos partes separadas:
   "food": [{"row": 1, "col": 1}],
   "food_probability": 0.03,
   "cell_food_probabilities": [{"row": 4, "col": 4, "probability": 0.5}],
-  "rules": {"movement": true, "eating": false}
+  "rules": {"movement": true, "food_spawn": true},
+  "upgrades": {"basic": {"strength": 1}}
 }
 ```
 
@@ -46,7 +47,9 @@ El proyecto tiene dos partes separadas:
 - Cada organismo lleva también sus contadores: `age`, `turns_without_food`, `meals`, `moves`, `disputes_won` y `disputes_lost`. Hay que devolverlos en la petición siguiente.
 - Si algo no es válido responde `400` con `{"error": "..."}`.
 
-La respuesta tiene `organisms`, `food` y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
+`upgrades` son los niveles comprados de cada raza.
+
+La respuesta tiene `organisms`, `food`, `points_earned` (puntos ganados en el turno) y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
 
 | `phase` | `events` |
 | --- | --- |
@@ -58,10 +61,13 @@ La respuesta tiene `organisms`, `food` y `frames`, una por fase. Cada una lleva 
 
 `intentions` y `conflicts` se repiten mientras queden disputas. Las fases de una mecánica desactivada no aparecen.
 
+`POST /api/upgrade` compra un nivel de una mejora. Recibe `race`, `upgrade`, `points` y `levels` (los niveles que ya tiene esa raza), y devuelve `points`, `levels` y `race` actualizados.
+
 ## Dónde se toca cada cosa
 
 - **Mecánicas**: `backend/logic/rules.py`. La página muestra sola las que añadas ahí.
 - **Razas y estadísticas**: `backend/organism/race.py`. El total de cada estadística es la base más sus mejoras.
+- **Tienda**: `backend/logic/shop.py`. Precios, mejoras y puntos por turno.
 
 ## Uso
 
@@ -99,6 +105,7 @@ Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. 
 │   │   ├── gridcell.py
 │   │   ├── grid.py
 │   │   ├── rules.py         # Mecánicas activables
+│   │   ├── shop.py          # Puntos y mejoras
 │   │   └── simulation.py    # Fases del turno
 │   ├── organism/
 │   │   ├── organism.py

@@ -10,6 +10,7 @@ from backend.cmd.cmd import set_console_output
 from backend.logic.grid import Grid
 from backend.logic.gridcell import CellState
 from backend.logic.rules import DEFAULT_FOOD_PROBABILITY, DEFAULT_RULES, RULES
+from backend.logic.shop import POINTS_PER_TURN, STARTING_POINTS, UPGRADES, apply_upgrades, buy
 from backend.logic.simulation import Simulation
 from backend.organism.organism import Organism
 from backend.organism.race import RACES, STATS
@@ -52,11 +53,32 @@ def _parse_position(item, width, height):
     )
 
 
-def _parse_organism(item, width, height):
-    race_id = item.get("race", "basic")
+def _require_race(race_id):
     if not isinstance(race_id, str) or race_id not in RACES:
         raise ValueError("Raza desconocida")
-    race = RACES[race_id]
+    return race_id
+
+
+def _parse_levels(raw):
+    """Niveles comprados de cada mejora para una raza."""
+    if not isinstance(raw, dict) or not raw.keys() <= UPGRADES.keys():
+        raise ValueError("'upgrades' tiene mejoras desconocidas")
+    return {
+        upgrade_id: _require_int(level, upgrade_id, 0, len(UPGRADES[upgrade_id].costs))
+        for upgrade_id, level in raw.items()
+    }
+
+
+def _parse_races(raw):
+    """Todas las razas, con las mejoras compradas ya aplicadas."""
+    if not isinstance(raw, dict):
+        raise ValueError("'upgrades' debe ser un objeto")
+    levels = {_require_race(race_id): _parse_levels(value) for race_id, value in raw.items()}
+    return {race_id: apply_upgrades(race, levels.get(race_id, {})) for race_id, race in RACES.items()}
+
+
+def _parse_organism(item, width, height, races):
+    race = races[_require_race(item.get("race", "basic"))]
     max_energy = race.total("max_energy")
     organism = Organism(
         _require_int(item.get("id"), "id", 0, MAX_SIZE * MAX_SIZE),
@@ -85,7 +107,8 @@ def _parse_turn(data):
     width = _require_int(data.get("width"), "width", MIN_SIZE, MAX_SIZE)
     height = _require_int(data.get("height"), "height", MIN_SIZE, MAX_SIZE)
 
-    organisms = [_parse_organism(item, width, height) for item in _require_list(data, "organisms")]
+    races = _parse_races(data.get("upgrades", {}))
+    organisms = [_parse_organism(item, width, height, races) for item in _require_list(data, "organisms")]
     if not organisms:
         raise ValueError("'organisms' debe tener al menos un organismo")
     if len({org.id for org in organisms}) < len(organisms) or len({org.position for org in organisms}) < len(organisms):
@@ -193,7 +216,36 @@ def config():
             for rule in RULES
         ],
         food_probability=DEFAULT_FOOD_PROBABILITY,
+        starting_points=STARTING_POINTS,
+        upgrades=[
+            {
+                "id": upgrade.id,
+                "name": upgrade.name,
+                "stat": STATS[upgrade.stat],
+                "amount": upgrade.amount,
+                "costs": upgrade.costs,
+            }
+            for upgrade in UPGRADES.values()
+        ],
     )
+
+
+@api.post("/upgrade")
+def upgrade():
+    """Compra un nivel de una mejora para una raza."""
+    data = request.get_json(silent=True)
+    try:
+        if not isinstance(data, dict):
+            raise ValueError("El cuerpo debe ser un objeto JSON")
+        race_id = _require_race(data.get("race"))
+        upgrade_id = data.get("upgrade")
+        if not isinstance(upgrade_id, str) or upgrade_id not in UPGRADES:
+            raise ValueError("Mejora desconocida")
+        points = _require_int(data.get("points"), "points", 0, MAX_COUNTER)
+        points, levels = buy(points, _parse_levels(data.get("levels", {})), upgrade_id)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(points=points, levels=levels, race=_race_json(apply_upgrades(RACES[race_id], levels)))
 
 
 @api.post("/turn")
@@ -215,4 +267,5 @@ def turn():
         frames=frames,
         organisms=[_organism_json(org) for org in grid.orgs],
         food=[_cell(cell.position) for cell in grid.cells.values() if cell.has_food],
+        points_earned=POINTS_PER_TURN,
     )

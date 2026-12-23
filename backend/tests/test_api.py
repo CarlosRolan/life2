@@ -79,6 +79,7 @@ class TurnTest(unittest.TestCase):
 
     def play(self, **changes):
         body = {"width": 5, "height": 4, "organisms": [{"id": 0, "row": 1, "col": 1}], "food_probability": 0, **changes}
+        body["rules"] = {"food_spawn": True, "energy": True, **changes.get("rules", {})}
         response = self.client.post("/api/turn", json=body)
         self.assertEqual(response.status_code, 200, response.get_json())
         return response.get_json()
@@ -131,6 +132,35 @@ class TurnTest(unittest.TestCase):
             wins = sum(simulation._choose_winner([0, 1]) == 0 for _ in range(3000)) / 3000
             self.assertTrue(low < wins < high, wins)
 
+    def test_food_is_off_by_default(self):
+        body = {"width": 5, "height": 5, "organisms": [{"id": 0, "row": 1, "col": 1}], "food_probability": 1}
+        data = self.client.post("/api/turn", json=body).get_json()
+        self.assertEqual(data["food"], [])
+        self.assertEqual([f["phase"] for f in data["frames"]], ["intentions", "moves"])
+
+    def buy(self, points, levels, upgrade="reserves"):
+        return self.client.post(
+            "/api/upgrade", json={"race": "basic", "points": points, "levels": levels, "upgrade": upgrade}
+        )
+
+    def test_buying_upgrades_spends_points_and_improves_the_race(self):
+        data = self.buy(10, {"reserves": 1}).get_json()
+        self.assertEqual((data["points"], data["levels"]), (4, {"reserves": 2}))
+        energy = next(s for s in data["race"]["stats"] if s["id"] == "max_energy")
+        self.assertEqual((energy["base"], energy["total"], len(energy["modifiers"])), (20, 30, 1))
+
+        self.assertEqual(self.buy(2, {}).status_code, 400)
+        self.assertEqual(self.buy(999, {"reserves": 5}).status_code, 400)
+        self.assertEqual(self.buy(10, {}, "wings").status_code, 400)
+
+    def test_upgrades_apply_in_the_turn(self):
+        org = {"id": 0, "row": 1, "col": 1, "energy": 20}
+        body = {"organisms": [org], "food": [{"row": 1, "col": 1}], "rules": {"movement": False}}
+        self.assertEqual(self.play(**body)["organisms"][0]["energy"], 20)
+        upgraded = self.play(**body, upgrades={"basic": {"reserves": 1, "digestion": 0}})
+        self.assertEqual(upgraded["organisms"][0]["energy"], 25)
+        self.assertEqual(upgraded["points_earned"], 1)
+
     def test_config_explains_every_stat(self):
         config = self.client.get("/api/config").get_json()
         stats = {stat["id"]: stat for stat in config["races"][0]["stats"]}
@@ -152,6 +182,8 @@ class TurnTest(unittest.TestCase):
             {"width": 5, "height": 5, "organisms": [org], "food_probability": 2},
             {"width": 5, "height": 5, "organisms": [org], "food": [{"row": 9, "col": 0}]},
             {"width": 5, "height": 5, "organisms": [org], "food": "x"},
+            {"width": 5, "height": 5, "organisms": [org], "upgrades": {"basic": {"strength": 6}}},
+            {"width": 5, "height": 5, "organisms": [org], "upgrades": {"zebra": {}}},
         ):
             self.assertEqual(self.client.post("/api/turn", json=body).status_code, 400, body)
 

@@ -10,6 +10,35 @@
 </head>
 <body>
 <main>
+  <aside id="debugger">
+    <button id="debugger-toggle" type="button" aria-expanded="false" aria-controls="debugger-content">Debugger panel</button>
+    <div id="debugger-content" hidden>
+      <h2>Mecánicas</h2>
+      <p>Los cambios se aplican en el turno siguiente.</p>
+      <div id="rules"></div>
+
+      <h2>Comida</h2>
+      <p id="food-off" class="notice">La aparición de comida está desactivada: estas probabilidades no se usan.</p>
+      <label for="food-probability">Probabilidad en todo el tablero <output id="food-probability-value"></output></label>
+      <input id="food-probability" type="range" min="0" max="100">
+      <p class="hint">Es la probabilidad de que cada celda sin comida genere una en cada turno.</p>
+
+      <h3>Celdas con su propia probabilidad</h3>
+      <p id="zone-summary"></p>
+      <button id="pick" type="button" aria-pressed="false">Elegir celdas</button>
+      <div id="zone" hidden>
+        <p id="zone-count"></p>
+        <label for="zone-probability">Probabilidad en estas celdas <output id="zone-probability-value"></output></label>
+        <input id="zone-probability" type="range" min="0" max="100" value="50">
+        <div class="actions">
+          <button id="zone-apply" class="primary" type="button">Aplicar</button>
+          <button id="zone-reset" type="button">Usar la del tablero</button>
+          <button id="zone-clear" type="button">Quitar selección</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
   <div class="stage">
     <svg id="board" role="group" aria-label="Tablero de la simulación"></svg>
 
@@ -21,7 +50,7 @@
       <li><i class="LOSER"></i>Pierde y vuelve a elegir</li>
       <li><i class="BLOCKED"></i>Sin salida</li>
       <li><i class="CONFLICT"></i>Celda en disputa</li>
-      <li><i class="FOOD"></i>Comida</li>
+      <li id="legend-food" hidden><i class="FOOD"></i>Comida</li>
     </ul>
 
     <form id="settings">
@@ -44,12 +73,17 @@
   <div class="panel">
     <header>
       <h1>Life2</h1>
-      <p id="turn">Turno 0</p>
+      <p><span id="turn">Turno 0</span> <span id="points"></span></p>
     </header>
     <p id="status" role="status"></p>
     <div class="actions">
       <button id="play" class="primary" type="button">Reproducir</button>
       <button id="step" type="button">Avanzar un turno</button>
+    </div>
+    <div class="stepper" role="group" aria-label="Fases del turno">
+      <button id="phase-previous" type="button">Fase anterior</button>
+      <p id="phase-name"></p>
+      <button id="phase-next" type="button">Fase siguiente</button>
     </div>
 
     <section id="info" aria-live="polite">
@@ -64,8 +98,7 @@
     <div class="tabs" role="tablist" aria-label="Paneles">
       <button type="button" role="tab" id="tab-history" aria-controls="view-history" aria-selected="true">Registro</button>
       <button type="button" role="tab" id="tab-races" aria-controls="view-races" aria-selected="false">Razas</button>
-      <button type="button" role="tab" id="tab-rules" aria-controls="view-rules" aria-selected="false">Mecánicas</button>
-      <button type="button" role="tab" id="tab-food" aria-controls="view-food" aria-selected="false">Comida</button>
+      <button type="button" role="tab" id="tab-shop" aria-controls="view-shop" aria-selected="false">Tienda</button>
     </div>
 
     <section class="view" id="view-history" role="tabpanel" aria-labelledby="tab-history">
@@ -75,29 +108,9 @@
 
     <section class="view" id="view-races" role="tabpanel" aria-labelledby="tab-races" hidden></section>
 
-    <section class="view" id="view-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
-      <p>Los cambios se aplican en el turno siguiente.</p>
-      <div id="rules"></div>
-    </section>
-
-    <section class="view" id="view-food" role="tabpanel" aria-labelledby="tab-food" hidden>
-      <label for="food-probability">Probabilidad en todo el tablero <output id="food-probability-value"></output></label>
-      <input id="food-probability" type="range" min="0" max="100">
-      <p class="hint">Es la probabilidad de que cada celda sin comida genere una en cada turno.</p>
-
-      <h2>Celdas con su propia probabilidad</h2>
-      <p id="zone-summary"></p>
-      <button id="pick" type="button" aria-pressed="false">Elegir celdas</button>
-      <div id="zone" hidden>
-        <p id="zone-count"></p>
-        <label for="zone-probability">Probabilidad en estas celdas <output id="zone-probability-value"></output></label>
-        <input id="zone-probability" type="range" min="0" max="100" value="50">
-        <div class="actions">
-          <button id="zone-apply" class="primary" type="button">Aplicar</button>
-          <button id="zone-reset" type="button">Usar la del tablero</button>
-          <button id="zone-clear" type="button">Quitar selección</button>
-        </div>
-      </div>
+    <section class="view" id="view-shop" role="tabpanel" aria-labelledby="tab-shop" hidden>
+      <p>Ganas puntos con cada turno. Las mejoras se aplican a toda la raza en el turno siguiente.</p>
+      <div id="shop"></div>
     </section>
   </div>
 </main>

@@ -308,7 +308,11 @@ class Simulation:
         if self._rules["movement"]:
             self._move_phases()
         if self._rules["eating"]:
-            self._notify_phase("eating", {"meals": self._eat()})
+            food_on_board = any(cell.has_food for cell in self._grid.cells.values())
+            meals = self._eat()
+            # Sin comida en el tablero la fase no tendría nada que contar
+            if food_on_board or self._rules["food_spawn"]:
+                self._notify_phase("eating", {"meals": meals})
     
     def _move_phases(self):
         self._comfirmed_moves.clear()
