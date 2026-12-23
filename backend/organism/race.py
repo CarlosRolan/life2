@@ -71,8 +71,8 @@ BASIC = Race(
     stats={
         # Todos con la misma fuerza: cada rival tiene la misma probabilidad de ganar
         "dispute_strength": Stat(1),
-        # Con 5 de energía y un gasto de 1, aguanta 5 turnos sin comer
-        "max_energy": Stat(5),
+        # Con 15 de energía y un gasto de 1, aguanta 15 turnos sin comer
+        "max_energy": Stat(15),
         "energy_cost": Stat(1),
         "food_energy": Stat(1),
         "hunger_threshold": Stat(2),

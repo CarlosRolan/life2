@@ -24,6 +24,10 @@ def random_turn(width, height, count):
     }
 
 
+# Se lee de la raza para poder ajustar el juego sin tocar las pruebas
+MAX_ENERGY = BASIC.total("max_energy")
+
+
 class TurnTest(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
@@ -106,13 +110,13 @@ class TurnTest(unittest.TestCase):
         org = self.play(organisms=[hungry], food=food, rules={"movement": False})["organisms"][0]
         self.assertEqual((org["energy"], org["turns_without_food"], org["meals"], org["age"]), (3, 0, 1, 1))
 
-        full = {**hungry, "energy": 5}
+        full = {**hungry, "energy": MAX_ENERGY}
         org = self.play(organisms=[full], food=food, rules={"movement": False})["organisms"][0]
-        self.assertEqual(org["energy"], 4)
+        self.assertEqual(org["energy"], MAX_ENERGY - 1)
 
     def test_living_spends_energy_until_they_starve(self):
         organisms = [{"id": 0, "row": 1, "col": 1}]
-        for energy in (4, 3, 2, 1):
+        for energy in range(MAX_ENERGY - 1, 0, -1):
             organisms = self.play(organisms=organisms)["organisms"]
             self.assertEqual(organisms[0]["energy"], energy)
         data = self.play(organisms=organisms)
@@ -121,7 +125,7 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(data["food"], [])  # solo el combate deja comida
 
         slow = self.play(upgrades={"basic": {"metabolism": 3}})["organisms"][0]
-        self.assertEqual(slow["energy"], 4.3)
+        self.assertEqual(slow["energy"], round(MAX_ENERGY - 0.7, 2))
 
     def fight(self, energies, row=1, **changes):
         """Un turno sin moverse con organismos en fila, uno al lado de otro."""
@@ -201,8 +205,8 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(data["frames"], [])
         self.assertEqual(data["food"], [{"row": 1, "col": 1}])
         org = data["organisms"][0]
-        self.assertEqual((org["row"], org["col"], org["energy"], org["meals"]), (1, 1, 5, 0))
-        self.assertEqual(self.play(rules={"energy": False})["organisms"][0]["energy"], 5)
+        self.assertEqual((org["row"], org["col"], org["energy"], org["meals"]), (1, 1, MAX_ENERGY, 0))
+        self.assertEqual(self.play(rules={"energy": False})["organisms"][0]["energy"], MAX_ENERGY)
 
     def test_dispute_strength_changes_the_odds_only_when_active(self):
         strong = replace(BASIC, id="strong", stats={
@@ -231,18 +235,18 @@ class TurnTest(unittest.TestCase):
         data = self.buy(10, {"reserves": 1}).get_json()
         self.assertEqual((data["points"], data["levels"]), (4, {"reserves": 2}))
         energy = next(s for s in data["race"]["stats"] if s["id"] == "max_energy")
-        self.assertEqual((energy["base"], energy["total"], len(energy["modifiers"])), (5, 7, 1))
+        self.assertEqual((energy["base"], energy["total"], len(energy["modifiers"])), (MAX_ENERGY, MAX_ENERGY + 2, 1))
 
         self.assertEqual(self.buy(2, {}).status_code, 400)
         self.assertEqual(self.buy(999, {"reserves": 5}).status_code, 400)
         self.assertEqual(self.buy(10, {}, "wings").status_code, 400)
 
     def test_upgrades_apply_in_the_turn(self):
-        org = {"id": 0, "row": 1, "col": 1, "energy": 5}
+        org = {"id": 0, "row": 1, "col": 1, "energy": MAX_ENERGY}
         body = {"organisms": [org], "food": [{"row": 1, "col": 1}], "rules": {"movement": False, "energy": False}}
-        self.assertEqual(self.play(**body)["organisms"][0]["energy"], 5)
+        self.assertEqual(self.play(**body)["organisms"][0]["energy"], MAX_ENERGY)
         upgraded = self.play(**body, upgrades={"basic": {"reserves": 1, "digestion": 0}})
-        self.assertEqual(upgraded["organisms"][0]["energy"], 6)
+        self.assertEqual(upgraded["organisms"][0]["energy"], MAX_ENERGY + 1)
         self.assertEqual(upgraded["points_earned"], 1)
 
     def deaths(self, data):
@@ -293,7 +297,7 @@ class TurnTest(unittest.TestCase):
         cell.terrain = replace(NORMAL, combat_modifiers={"dispute_strength": (Modifier("Altura", 2),)})
         organism = Organism(0, (0, 0))
         self.assertEqual(combat_stat(organism, cell, "dispute_strength").total, 3)
-        self.assertEqual(combat_stat(organism, cell, "max_energy").total, 5)
+        self.assertEqual(combat_stat(organism, cell, "max_energy").total, MAX_ENERGY)
 
     def test_browsers_cannot_keep_old_page_files(self):
         html = self.client.get("/").get_data(as_text=True)
@@ -310,7 +314,7 @@ class TurnTest(unittest.TestCase):
         config = self.client.get("/api/config").get_json()
         stats = {stat["id"]: stat for stat in config["races"][0]["stats"]}
         self.assertEqual(stats["dispute_strength"]["total"], 1)
-        self.assertEqual((stats["max_energy"]["total"], stats["energy_cost"]["total"]), (5, 1))
+        self.assertEqual((stats["max_energy"]["total"], stats["energy_cost"]["total"]), (15, 1))
         for race in config["races"]:
             self.assertEqual([b["id"] for b in race["behaviors"]], list(KINDS))
             self.assertTrue(all(b["name"] and b["description"] for b in race["behaviors"]))

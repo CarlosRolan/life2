@@ -33,7 +33,7 @@ El proyecto tiene dos partes separadas:
 {
   "width": 12,
   "height": 12,
-  "organisms": [{"id": 0, "row": 3, "col": 5, "race": "basic", "energy": 5}],
+  "organisms": [{"id": 0, "row": 3, "col": 5, "race": "basic", "energy": 15}],
   "food": [{"row": 1, "col": 1}],
   "turn": 1,
   "environment": {
