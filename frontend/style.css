@@ -112,9 +112,6 @@ select { width: 100%; min-height: 2.5rem; margin: .25rem 0 .5rem; padding: 0 .5r
 .notice { margin: .25rem 0 .5rem; padding: .4rem .6rem; border-radius: .4rem; background: #ffe3a1; }
 .notice[hidden] { display: none; }
 
-.zoom { display: flex; justify-content: center; gap: .5rem; margin-top: .75rem; }
-.zoom button { min-height: 2.25rem; padding: 0 .75rem; border-width: 1px; }
-#board.zoomed { cursor: grab; }
 #tab-settings, .mobile-only { display: none; }
 
 .controls { display: flex; flex-direction: column; gap: 1rem; }
@@ -235,11 +232,8 @@ main.debugging #settings button { grid-column: 1 / -1; }
   header p { text-align: left; font-size: .875rem; }
   h1 { font-size: 1.75rem; }
   #turn { font-size: 1rem; }
-  .zoom { position: absolute; top: calc(.75rem + env(safe-area-inset-top, 0px)); right: 1rem; margin: 0; gap: .25rem; }
-  .zoom button { min-width: 2.75rem; min-height: 2.75rem; padding: 0 .5rem; font-size: .875rem; }
 
-  #board { order: 1; max-width: min(100%, 100dvh - var(--tabs) - var(--controls) - 5rem); border-radius: .75rem; touch-action: pan-y; }
-  #board.zoomed, #board.picking { touch-action: none; }
+  #board { order: 1; max-width: min(100%, 100dvh - var(--tabs) - var(--controls) - 5rem); border-radius: .75rem; }
   main.sheet-open #board {
     position: sticky;
     top: .5rem;
@@ -315,7 +309,6 @@ main.debugging #settings button { grid-column: 1 / -1; }
     padding-bottom: 1rem;
     padding-left: calc(1rem + env(safe-area-inset-left, 0px));
   }
-  .zoom { right: calc(50vw + 1rem); }
   #board, main.sheet-open #board { max-width: min(100%, 100dvh - 5rem); }
 }
 

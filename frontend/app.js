@@ -195,7 +195,7 @@ function restart() {
   selected = null;
 
   board.replaceChildren();
-  setZoom(1, 0, 0);
+  board.setAttribute("viewBox", `0 0 ${size} ${size}`);
   let lines = "";
   for (let i = 1; i < size; i++) lines += `M${i} 0V${size}M0 ${i}H${size}`;
   svg("path", { d: lines, class: "grid" }, board);
@@ -453,7 +453,7 @@ function drawZones() {
         : { class: "zone", "fill-opacity": percent ? 0.12 + percent / 130 : 0 };
     svg("rect", { ...square, ...color }, zones);
     // En tableros grandes los números no se podrían leer
-    if (labelsFit()) {
+    if (size <= 16) {
       const text = layer === "temperature" ? `${Math.round(temperatureAt(cell))}°` : `${percent}%`;
       svg("text", { class: "cell-label", x: col + 0.95, y: row + 0.93 }, labels).textContent = text;
     }
@@ -590,96 +590,20 @@ function setPicking(value) {
   if (picking && mobile.matches) $("view-environment").scrollTop = $("zone").offsetTop - 60;
 }
 
-// Parte del tablero que se ve: aumento y esquina superior izquierda, en celdas
-const zoom = { scale: 1, x: 0, y: 0 };
-const visibleCells = () => size / zoom.scale;
-const maxZoom = () => Math.max(1, size / 4);
-// Con más celdas a la vista, los números no se podrían leer
-const labelsFit = () => visibleCells() <= 16;
-
-function setZoom(scale, x, y) {
-  const before = labelsFit();
-  zoom.scale = Math.min(maxZoom(), Math.max(1, scale));
-  const limit = size - visibleCells();
-  zoom.x = Math.min(limit, Math.max(0, x));
-  zoom.y = Math.min(limit, Math.max(0, y));
-  board.setAttribute("viewBox", `${zoom.x} ${zoom.y} ${visibleCells()} ${visibleCells()}`);
-  board.classList.toggle("zoomed", zoom.scale > 1);
-  $("zoom-out").disabled = $("zoom-reset").disabled = zoom.scale === 1;
-  $("zoom-in").disabled = zoom.scale === maxZoom();
-  if (labelsFit() !== before && zones && $("layer").value !== "none") drawZones();
-}
-
-// Punto del tablero, en celdas, que hay bajo un punto de la pantalla
-function boardPoint({ clientX, clientY }) {
-  const box = board.getBoundingClientRect();
-  return {
-    x: zoom.x + ((clientX - box.left) / box.width) * visibleCells(),
-    y: zoom.y + ((clientY - box.top) / box.height) * visibleCells(),
-  };
-}
-
-// Cambia el aumento y deja `point` del tablero bajo el mismo punto de la pantalla
-function zoomTo(scale, point, screen) {
-  const box = board.getBoundingClientRect();
-  const cells = size / Math.min(maxZoom(), Math.max(1, scale));
-  setZoom(
-    scale,
-    point.x - ((screen.clientX - box.left) / box.width) * cells,
-    point.y - ((screen.clientY - box.top) / box.height) * cells,
-  );
-}
-
-function zoomCentre(factor) {
-  const box = board.getBoundingClientRect();
-  const centre = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
-  zoomTo(zoom.scale * factor, boardPoint(centre), centre);
-}
-
 function cellAt(event) {
-  const point = boardPoint(event);
-  const index = (value) => Math.min(size - 1, Math.max(0, Math.floor(value)));
-  return { row: index(point.y), col: index(point.x) };
+  const box = board.getBoundingClientRect();
+  const index = (offset, length) => Math.min(size - 1, Math.max(0, Math.floor((offset / length) * size)));
+  return { row: index(event.clientY - box.top, box.height), col: index(event.clientX - box.left, box.width) };
 }
 
-let drag = null; // elección de celdas en curso
-let pinch = null; // zoom con dos dedos en curso
-let pan = null; // desplazamiento del tablero ampliado en curso
-let moved = false; // el último gesto no era una pulsación
-const pointers = new Map();
-
-const middle = ([a, b]) => ({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
-const distance = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+let drag = null;
 
 board.addEventListener("pointerdown", (event) => {
-  if (event.isPrimary) {
-    pointers.clear();
-    pinch = pan = drag = null;
-    moved = false;
-  }
-  pointers.set(event.pointerId, event);
-  if (pointers.size === 2) {
-    // Con el segundo dedo se deja de elegir y se deshace lo que eligió el primero
-    if (drag) {
-      picked.clear();
-      drag.before.forEach((key) => picked.add(key));
-      drawZones();
-    }
-    drag = pan = null;
-    moved = true;
-    const fingers = [...pointers.values()];
-    pinch = { scale: zoom.scale, distance: distance(fingers), point: boardPoint(middle(fingers)) };
-    return;
-  }
-  if (pointers.size > 2) return;
-  if (picking) {
-    event.preventDefault();
-    board.setPointerCapture(event.pointerId);
-    drag = { start: cellAt(event), before: new Set(picked) };
-    updateDrag(event);
-  } else if (zoom.scale > 1) {
-    pan = { point: boardPoint(event), from: event };
-  }
+  if (!picking) return;
+  event.preventDefault();
+  board.setPointerCapture(event.pointerId);
+  drag = { start: cellAt(event), before: new Set(picked) };
+  updateDrag(event);
 });
 
 function updateDrag(event) {
@@ -701,33 +625,9 @@ function updateDrag(event) {
   drawZones();
 }
 
-board.addEventListener("pointermove", (event) => {
-  if (!pointers.has(event.pointerId)) return;
-  pointers.set(event.pointerId, event);
-  if (pinch && pointers.size === 2) {
-    const fingers = [...pointers.values()];
-    zoomTo((pinch.scale * distance(fingers)) / pinch.distance, pinch.point, middle(fingers));
-  } else if (drag) {
-    updateDrag(event);
-  } else if (pan) {
-    if (!moved && distance([pan.from, event]) < 8) return;
-    // Hasta aquí podía ser una pulsación sobre un organismo
-    if (!moved) board.setPointerCapture(event.pointerId);
-    moved = true;
-    zoomTo(zoom.scale, pan.point, event);
-  }
-});
-
-function endPointer(event) {
-  pointers.delete(event.pointerId);
-  drag = pinch = pan = null;
-}
-// En la ventana, porque el dedo puede levantarse fuera del tablero
-addEventListener("pointerup", endPointer);
-addEventListener("pointercancel", endPointer);
-
-// Mover o ampliar el tablero no selecciona el organismo que queda debajo
-board.addEventListener("click", (event) => moved && event.detail && event.stopPropagation(), true);
+board.addEventListener("pointermove", (event) => drag && updateDrag(event));
+board.addEventListener("pointerup", () => (drag = null));
+board.addEventListener("pointercancel", () => (drag = null));
 
 // --- Razas ---
 
@@ -1120,9 +1020,6 @@ $("phase-previous").addEventListener("click", () => {
 });
 $("debugger-toggle").addEventListener("click", () => toggleDebugger($("debugger-content").hidden));
 $("info-close").addEventListener("click", () => select(null));
-$("zoom-in").addEventListener("click", () => zoomCentre(1.5));
-$("zoom-out").addEventListener("click", () => zoomCentre(1 / 1.5));
-$("zoom-reset").addEventListener("click", () => setZoom(1, 0, 0));
 mobile.addEventListener("change", syncLayout);
 $("settings").addEventListener("input", (event) => {
   syncSettings();
