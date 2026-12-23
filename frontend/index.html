@@ -24,10 +24,10 @@
 
   <div class="stage">
     <div class="boards" role="group" aria-label="Tablero que se ve">
-      <button id="show-live" type="button" aria-pressed="true">Vivo</button>
-      <button id="show-debug" type="button" aria-pressed="false">Debug</button>
+      <button id="show-graphic" type="button" aria-pressed="true">Gráfico</button>
+      <button id="show-debug" type="button" aria-pressed="false">Debugger</button>
     </div>
-    <canvas id="live" class="board" role="img" aria-label="Organismos moviéndose por el tablero"></canvas>
+    <canvas id="graphic" class="board" role="img" aria-label="Organismos moviéndose por el tablero"></canvas>
     <svg id="board" class="board" role="group" aria-label="Tablero de la simulación, fase a fase"></svg>
 
     <p id="layer-legend" hidden></p>
@@ -67,7 +67,7 @@
     </header>
     <p id="status" role="status"></p>
     <div class="controls">
-      <div class="actions">
+      <div class="actions playing">
         <button id="play" class="primary" type="button">Reproducir</button>
         <button id="step" type="button">Avanzar un turno</button>
       </div>
@@ -111,8 +111,8 @@
       <p>Los cambios se aplican en el turno siguiente.</p>
       <label for="climate">Clima</label>
       <select id="climate"></select>
-      <p class="hint">De momento solo cambia el fondo del tablero vivo.</p>
-      <label for="layer">Ver en el tablero Debug</label>
+      <p class="hint">De momento solo cambia el fondo del tablero gráfico.</p>
+      <label for="layer">Ver en el tablero debugger</label>
       <select id="layer">
         <option value="none">Solo los tipos de celda</option>
         <option value="temperature">Temperatura</option>
@@ -180,7 +180,15 @@
   </div>
 </main>
 <noscript>Activa JavaScript para ver la simulación.</noscript>
-<script src="/live.js"></script>
+<script>
+  // Si el navegador no puede con la página, que se vea el motivo en vez de un tablero vacío
+  window.addEventListener("error", function (event) {
+    var status = document.getElementById("status");
+    status.className = "error";
+    status.textContent = "La página ha fallado: " + event.message;
+  });
+</script>
+<script src="/graphic.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

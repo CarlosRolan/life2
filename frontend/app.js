@@ -1,13 +1,13 @@
 "use strict";
 
 const SVG = "http://www.w3.org/2000/svg";
-const TURN_MS = { 1: 4000, 2: 2600, 3: 1700, 4: 1000, 5: 500 }; // en el tablero vivo
+const TURN_MS = { 1: 4000, 2: 2600, 3: 1700, 4: 1000, 5: 500 }; // en el tablero gráfico
 const PHASE_MS = { 1: 1600, 2: 1000, 3: 600, 4: 300, 5: 120 };
 const ANGLES = { "→": 0, "↘": 45, "↓": 90, "↙": 135, "←": 180, "↖": 225, "↑": 270, "↗": 315 };
 
 const $ = (id) => document.getElementById(id);
-const board = $("board"); // tablero Debug: se ve cada fase
-const liveBoard = new LiveBoard($("live"), (id) => select(id)); // tablero vivo: solo se ve el resultado
+const board = $("board"); // tablero debugger: se ve cada fase
+const graphicBoard = new GraphicBoard($("graphic"), (id) => select(id)); // tablero gráfico: solo se ve el resultado
 
 const STATES = {
   NOT_FREE: "En espera",
@@ -80,7 +80,7 @@ let size, organisms, turn, nodes, marks, zones, foodLayer, labels, pickLayer;
 let states; // id -> estado en la fase que se está viendo
 let selected = null;
 let current = null; // turno que se está viendo: resultado del backend y fase actual
-let live = true; // qué tablero se ve
+let graphic = true; // qué tablero se ve
 let playing = false;
 let playback = 0; // cambia al pausar, para que la reproducción anterior se detenga
 let loading = false; // esperando un turno del backend
@@ -134,7 +134,7 @@ function select(id) {
   for (const changed of [previous, id]) {
     if (changed !== null && nodes.has(changed)) setState(changed, states.get(changed));
   }
-  liveBoard.selected = id;
+  graphicBoard.selected = id;
   if (id !== null) pickLayer.before(nodes.get(id)); // por encima de los demás
   for (const ref of document.querySelectorAll("#log .ref")) {
     ref.classList.toggle("selected", Number(ref.dataset.id) === id);
@@ -155,8 +155,8 @@ function showInfo() {
   if (!organism) return;
   $("info-title").textContent = `Organismo ${organism.id}`;
   $("info-fields").replaceChildren(
-    // El estado es de cada fase, y el tablero vivo no las enseña
-    ...FIELDS.filter(([name]) => !live || name !== "Estado").flatMap(([name, read]) => {
+    // El estado es de cada fase, y el tablero gráfico no las enseña
+    ...FIELDS.filter(([name]) => !graphic || name !== "Estado").flatMap(([name, read]) => {
       const value = read(organism);
       const missing = value === undefined || value === null;
       return [
@@ -198,7 +198,7 @@ function restart() {
   nodes = new Map();
   states = new Map();
   selected = null;
-  liveBoard.selected = null;
+  graphicBoard.selected = null;
 
   board.replaceChildren();
   board.setAttribute("viewBox", `0 0 ${size} ${size}`);
@@ -239,7 +239,7 @@ function restart() {
   stop();
   $("turn").textContent = "Turno 0";
   say("Pulsa Reproducir para que los organismos empiecen a moverse.");
-  resetLive();
+  resetGraphic();
 }
 
 function drawFrame(frame) {
@@ -388,7 +388,7 @@ function logTurn(number) {
   const record = { number, phases: [], summary: element("span", {}), list: element("ol", {}) };
   record.entry = element(
     "details",
-    { open: !live }, // plegado mientras se ve el tablero vivo
+    { open: !graphic }, // plegado mientras se ve el tablero gráfico
     element("summary", {}, `Turno ${number}`, record.summary),
     record.list,
   );
@@ -587,7 +587,7 @@ function showZoneProperty() {
 }
 
 function setPicking(value) {
-  if (value) showBoard(false); // las celdas solo se distinguen en el tablero Debug
+  if (value) showBoard(false); // las celdas solo se distinguen en el tablero debugger
   picking = value;
   board.classList.toggle("picking", picking);
   $("pick").setAttribute("aria-pressed", picking);
@@ -694,7 +694,7 @@ function raceDetails(race, members) {
   const upgrades = (s) =>
     s.modifiers.map((m) => `${m.source}: ${signed(m.amount)}`).join(", ") || "Ninguna";
   const sum = (name) => members.reduce((total, organism) => total + organism[name], 0);
-  const live = [
+  const graphic = [
     ["Energía", "energy"],
     ["Edad en turnos", "age"],
     ["Turnos sin comer", "turns_without_food"],
@@ -717,7 +717,7 @@ function raceDetails(race, members) {
     table(
       "Cómo va la raza",
       ["Dato", "Media", "Suma"],
-      live.map(([label, name]) => [label, average(members, name), sum(name)]),
+      graphic.map(([label, name]) => [label, average(members, name), sum(name)]),
     ),
   );
 }
@@ -920,20 +920,20 @@ function showPhase(index) {
 
   for (const { phase, events } of seen.slice(record.phases.length)) record.phases.push({ phase, events });
   renderRecord(record);
-  if (live) {
-    moveLive(result);
+  if (graphic) {
+    moveGraphic(result);
     showEnvironment();
   } else {
     drawPhase();
   }
-  const text = live ? describeTurn(result.frames) : describe(frame);
+  const text = graphic ? describeTurn(result.frames) : describe(frame);
   say(text + (extinct() ? " No queda ninguno: empieza de nuevo." : ""));
   showInfo();
   showRaces();
   showControls();
 }
 
-// Dibuja en el tablero Debug la fase actual
+// Dibuja en el tablero debugger la fase actual
 function drawPhase() {
   drawFood();
   if (current) drawFrame(current.result.frames[current.index]);
@@ -943,46 +943,46 @@ function drawPhase() {
   drawZones();
 }
 
-// --- Tablero vivo ---
+// --- Tablero gráfico ---
 
 const raceColor = (organism) => races.get(organism.race).color;
 
-function resetLive() {
-  liveBoard.setTerrain(
+function resetGraphic() {
+  graphicBoard.setTerrain(
     allCells()
       .map((cell) => ({ ...cell, color: terrainAt(cell).color }))
       .filter((cell) => cell.color),
   );
-  liveBoard.reset(size, organisms, food, raceColor);
+  graphicBoard.reset(size, organisms, food, raceColor);
 }
 
 // Anima de una vez todas las fases del turno: van a su celda final, comen y mueren
-function moveLive({ frames }) {
+function moveGraphic({ frames }) {
   const dead = frames
     .flatMap(({ events }) => events.deaths ?? [])
     .map(({ organism, cell }) => ({ id: organism, ...cell }));
-  liveBoard.update({ organisms, food, dead, duration: TURN_MS[$("speed").value], colorOf: raceColor });
+  graphicBoard.update({ organisms, food, dead, duration: TURN_MS[$("speed").value], colorOf: raceColor });
 }
 
 function showBoard(value) {
-  if (live === value) return;
+  if (graphic === value) return;
   if (value && picking) setPicking(false);
-  live = value;
+  graphic = value;
   syncBoard();
   // El tablero que estaba oculto no se ha ido dibujando
-  if (live) resetLive();
+  if (graphic) resetGraphic();
   else drawPhase();
   showInfo();
 }
 
 function syncBoard() {
-  document.querySelector("main").classList.toggle("live", live);
-  $("live").toggleAttribute("hidden", !live);
-  board.toggleAttribute("hidden", live);
-  $("show-live").setAttribute("aria-pressed", live);
-  $("show-debug").setAttribute("aria-pressed", !live);
-  if (live) liveBoard.start();
-  else liveBoard.stop();
+  document.querySelector("main").classList.toggle("graphic", graphic);
+  $("graphic").toggleAttribute("hidden", !graphic);
+  board.toggleAttribute("hidden", graphic);
+  $("show-graphic").setAttribute("aria-pressed", graphic);
+  $("show-debug").setAttribute("aria-pressed", !graphic);
+  if (graphic) graphicBoard.start();
+  else graphicBoard.stop();
 }
 
 function describeTurn(frames) {
@@ -1039,20 +1039,20 @@ async function newTurn(finish = false) {
   }
 }
 
-// Recorre las fases (o los turnos, en el tablero vivo) solo hasta que se pausa o, con untilTurnEnd, hasta acabar el turno
+// Recorre las fases (o los turnos, en el tablero gráfico) solo hasta que se pausa o, con untilTurnEnd, hasta acabar el turno
 async function play(untilTurnEnd = false) {
   const mine = ++playback;
   playing = true;
   showControls();
   while (playback === mine) {
     const asked = performance.now();
-    await (live ? nextTurn() : nextPhase());
+    await (graphic ? nextTurn() : nextPhase());
     if (playback !== mine) return;
     if (untilTurnEnd && !loading && turnFinished()) return stop();
     const speed = $("speed").value;
     // El turno siguiente se pide antes de que acabe la animación, para que no haya parones
     const delay = performance.now() - asked;
-    await wait(live ? Math.max(100, TURN_MS[speed] - delay) : PHASE_MS[speed]);
+    await wait(graphic ? Math.max(100, TURN_MS[speed] - delay) : PHASE_MS[speed]);
   }
 }
 
@@ -1107,12 +1107,12 @@ $("phase-previous").addEventListener("click", () => {
   scrollToPhase();
 });
 $("debugger-toggle").addEventListener("click", () => toggleDebugger($("debugger-content").hidden));
-$("show-live").addEventListener("click", () => showBoard(true));
+$("show-graphic").addEventListener("click", () => showBoard(true));
 $("show-debug").addEventListener("click", () => showBoard(false));
 $("climate").replaceChildren(
   ...Object.entries(CLIMATES).map(([value, { name }]) => element("option", { value }, name)),
 );
-$("climate").addEventListener("change", () => liveBoard.setClimate($("climate").value));
+$("climate").addEventListener("change", () => graphicBoard.setClimate($("climate").value));
 $("info-close").addEventListener("click", () => select(null));
 mobile.addEventListener("change", syncLayout);
 $("settings").addEventListener("input", (event) => {

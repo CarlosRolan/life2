@@ -1,6 +1,8 @@
 "use strict";
 
-// Tablero vivo: dibuja a los organismos como en una placa vista al microscopio.
+// Sin sintaxis posterior a ES2020: los móviles con navegadores antiguos no cargarían la página.
+
+// Tablero gráfico: dibuja a los organismos como en una placa vista al microscopio.
 // Solo dibuja. Recibe cómo queda el tablero al final de cada turno y anima el camino.
 
 // Fondo de cada clima. Con `image` (la dirección de una imagen) se usa esa imagen
@@ -11,13 +13,13 @@ const CLIMATES = {
   arctic: { name: "Ártico", color: "#4f8fb3", image: null },
 };
 
-class LiveBoard {
-  // Lo que se aleja cada organismo del centro de su celda, para que no se note la cuadrícula
-  static WANDER = 0.16;
-  // Margen alrededor de las celdas, para que nadie salga cortado por el borde
-  static MARGIN = 0.35;
-  static OUTLINE_POINTS = 12;
+// Lo que se aleja cada organismo del centro de su celda, para que no se note la cuadrícula
+const WANDER = 0.16;
+// Margen alrededor de las celdas, para que nadie salga cortado por el borde
+const MARGIN = 0.35;
+const OUTLINE_POINTS = 12;
 
+class GraphicBoard {
   constructor(canvas, onSelect) {
     this.canvas = canvas;
     this.context = canvas.getContext("2d");
@@ -65,7 +67,9 @@ class LiveBoard {
       cell.diesAt = now + duration;
     }
     // La comida sale al empezar el turno y se la comen al final, cuando llegan a ella
-    for (const [key, item] of this.food) if (!food.has(key)) item.eatenAt ??= now + duration * 0.8;
+    for (const [key, item] of this.food) {
+      if (!food.has(key) && item.eatenAt === undefined) item.eatenAt = now + duration * 0.8;
+    }
     for (const key of food) {
       if (this.food.has(key) && this.food.get(key).eatenAt === undefined) continue;
       const [row, col] = key.split(",").map(Number);
@@ -86,7 +90,7 @@ class LiveBoard {
       this.cells.set(id, cell);
     }
     cell.color = color;
-    const goal = LiveBoard.goal(cell, now);
+    const goal = GraphicBoard.goal(cell, now);
     // Cada uno arranca un poco antes o después, para que no se muevan todos a la vez
     const delay = Math.random() * 0.25 * duration;
     Object.assign(cell, { fromX: goal.x, fromY: goal.y, toX: x, toY: y });
@@ -147,13 +151,13 @@ class LiveBoard {
 
   // Lo que mide el tablero dibujado, en celdas
   get span() {
-    return this.size + 2 * LiveBoard.MARGIN;
+    return this.size + 2 * MARGIN;
   }
 
   organismAt(offsetX, offsetY) {
     const scale = this.span / this.canvas.clientWidth;
-    const x = offsetX * scale - LiveBoard.MARGIN;
-    const y = offsetY * scale - LiveBoard.MARGIN;
+    const x = offsetX * scale - MARGIN;
+    const y = offsetY * scale - MARGIN;
     let nearest = null;
     let best = 0.7;
     for (const [id, cell] of this.cells) {
@@ -177,17 +181,17 @@ class LiveBoard {
 
   // El cuerpo sigue a su punto como con un muelle, así que las esquinas salen curvas
   move(now) {
-    const elapsed = Math.min(0.1, (now - this.last) / 1000);
+    const elapsed = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     const steps = Math.ceil(elapsed / 0.017);
     const dt = elapsed / steps || 0;
-    const wander = this.calm.matches ? 0 : LiveBoard.WANDER;
+    const wander = this.calm.matches ? 0 : WANDER;
     for (const [id, cell] of this.cells) {
       if (cell.diesAt && now > cell.diesAt + 1200) {
         this.cells.delete(id);
         continue;
       }
-      const goal = LiveBoard.goal(cell, now);
+      const goal = GraphicBoard.goal(cell, now);
       const t = (now / 1000) * cell.pace + cell.phase;
       goal.x += wander * (Math.sin(t * 0.9) + 0.5 * Math.sin(t * 1.7 + 2));
       goal.y += wander * (Math.cos(t * 0.8 + 1) + 0.5 * Math.sin(t * 1.5));
@@ -250,7 +254,7 @@ class LiveBoard {
     small.width = small.height = Math.min(side, Math.round(this.span * 7));
     const stains = small.getContext("2d");
     stains.scale(small.width / this.span, small.width / this.span);
-    stains.translate(LiveBoard.MARGIN, LiveBoard.MARGIN);
+    stains.translate(MARGIN, MARGIN);
     for (const { row, col, color } of this.terrain) {
       stains.fillStyle = color;
       stains.beginPath();
@@ -284,7 +288,7 @@ class LiveBoard {
 
     const unit = canvas.width / this.span;
     context.scale(unit, unit);
-    context.translate(LiveBoard.MARGIN, LiveBoard.MARGIN);
+    context.translate(MARGIN, MARGIN);
     for (const item of this.food.values()) this.drawFood(item, now, time);
     // En celdas muy pequeñas los detalles no se verían
     for (const [id, cell] of this.cells) this.drawOrganism(cell, now, time, unit > 20, id === this.selected);
@@ -328,8 +332,8 @@ class LiveBoard {
     context.rotate(cell.angle);
 
     const points = [];
-    for (let i = 0; i < LiveBoard.OUTLINE_POINTS; i++) {
-      const angle = (i / LiveBoard.OUTLINE_POINTS) * 2 * Math.PI;
+    for (let i = 0; i < OUTLINE_POINTS; i++) {
+      const angle = (i / OUTLINE_POINTS) * 2 * Math.PI;
       const wave = 1 + 0.07 * Math.sin(angle * 2 + t * 1.6) + 0.05 * Math.sin(angle * 3 - t * 2.3);
       points.push([Math.cos(angle) * radius * wave * stretch, (Math.sin(angle) * radius * wave) / Math.sqrt(stretch)]);
     }
