@@ -87,6 +87,9 @@ class TurnTest(unittest.TestCase):
         for path in ("/", "/app.js", "/style.css", "/favicon.svg"):
             with self.client.get(path) as response:
                 self.assertEqual(response.status_code, 200)
+                modified = response.headers["Last-Modified"]
+            with self.client.get(path, headers={"If-Modified-Since": modified}) as response:
+                self.assertEqual(response.status_code, 200)
 
 
 if __name__ == "__main__":

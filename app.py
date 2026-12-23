@@ -15,14 +15,12 @@ app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 app.register_blueprint(api)
 
 
-@app.get("/")
-def index():
-    return send_from_directory(FRONTEND_DIR, "index.html")
-
-
+@app.get("/", defaults={"filename": "index.html"})
 @app.get("/<path:filename>")
 def frontend_file(filename):
-    return send_from_directory(FRONTEND_DIR, filename)
+    # Vercel pone la misma fecha a todos los archivos, así que Flask no puede saber
+    # si uno ha cambiado: se envía siempre entero para no dejar versiones viejas.
+    return send_from_directory(FRONTEND_DIR, filename, conditional=False, etag=False)
 
 
 if __name__ == "__main__":
