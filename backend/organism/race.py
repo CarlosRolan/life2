@@ -1,10 +1,12 @@
-"""Razas del juego y sus estadísticas.
+"""Razas del juego: sus estadísticas, sus habilidades y sus reglas de comportamiento.
 
 Cada estadística tiene una base y una lista de mejoras. El total siempre se
 calcula a partir de ellas, para poder explicar de dónde sale cada punto.
 """
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, Optional, Tuple
+
+from backend.organism.behaviors import LEAVES_FOOD, RANDOM_NEIGHBOUR, RANDOM_STEP, WHEN_HUNGRY, Behavior
 
 # id -> nombre que ve el jugador
 STATS = {
@@ -50,11 +52,18 @@ class Race:
     color: str
     stats: Dict[str, Stat] = field(default_factory=dict)
     abilities: FrozenSet[str] = frozenset()
+    # Una por cada apartado de KINDS, en behaviors.py
+    behaviors: Dict[str, Behavior] = field(default_factory=dict)
 
     def total(self, stat_id: str) -> Optional[float]:
         return self.stats[stat_id].total
 
+    def behave(self, kind: str, *args):
+        """Lo que decide esta raza en un apartado de su comportamiento."""
+        return self.behaviors[kind].run(*args)
 
+
+# El organismo del tutorial
 BASIC = Race(
     id="basic",
     name="Básica",
@@ -70,6 +79,12 @@ BASIC = Race(
         "steal_energy": Stat(1),
         "min_temperature": Stat(0),
         "max_temperature": Stat(40),
+    },
+    behaviors={
+        "move": RANDOM_STEP,
+        "attack": WHEN_HUNGRY,
+        "target": RANDOM_NEIGHBOUR,
+        "death": LEAVES_FOOD,
     },
 )
 

@@ -1,9 +1,9 @@
-"""Combate: los organismos con hambre roban energía a un vecino.
+"""Combate: los organismos roban energía a un vecino.
 
-1. Cada hambriento elige al azar a un vecino. Atacar es gratis.
+1. Cada raza decide cuándo ataca y a qué vecino (ver organism/behaviors.py). Atacar es gratis.
 2. Si dos se eligen el uno al otro hay un duelo: el que gana roba al que pierde.
 3. Si la víctima no ataca a quien la ataca, el robo sale siempre.
-4. Quien se queda sin energía muere y deja comida en su celda. Nadie ocupa su sitio.
+4. Quien se queda sin energía muere. Su raza decide si deja comida. Nadie ocupa su sitio.
 """
 import random
 from dataclasses import replace
@@ -26,14 +26,14 @@ def combat_stat(organism: Organism, cell: GridCell, stat_id: str) -> Stat:
 
 
 def choose_targets(grid: Grid) -> Dict[int, int]:
-    """A quién ataca cada hambriento que tiene algún vecino."""
+    """A quién ataca cada organismo que quiere atacar y tiene algún vecino."""
     targets = {}
     for org in grid.orgs:
-        if not org.is_hungry:
+        if not org.race.behave("attack", org):
             continue
-        neighbours = [cell.organism.id for cell in grid._get_surrounding_cells(org.position) if cell.organism]
+        neighbours = [cell.organism for cell in grid._get_surrounding_cells(org.position) if cell.organism]
         if neighbours:
-            targets[org.id] = random.choice(neighbours)
+            targets[org.id] = org.race.behave("target", org, neighbours).id
     return targets
 
 
@@ -83,8 +83,9 @@ def fight(grid: Grid, use_strength: bool = True) -> Dict[str, List[dict]]:
             attacker.kills += 1
             grid.remove_organism(victim)
             del alive[victim.id]
-            cell.has_food = True
-            dropped.append(cell.position)
+            if victim.race.behave("death", victim):
+                cell.has_food = True
+                dropped.append(cell.position)
             deaths.append({
                 "organism": victim.id,
                 "cell": cell.position,

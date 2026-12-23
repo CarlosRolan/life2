@@ -25,7 +25,7 @@ El proyecto tiene dos partes separadas:
 
 ## API
 
-`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística), las mecánicas, la tienda, los tipos de celda y el ambiente por defecto.
+`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística, y sus reglas en `behaviors`), las mecánicas, la tienda, los tipos de celda y el ambiente por defecto.
 
 `POST /api/turn` calcula un turno. No guarda estado: el cliente envía el tablero entero y recibe cómo queda.
 
@@ -89,7 +89,9 @@ La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a
 - **App instalable**: `frontend/manifest.webmanifest` y `frontend/icons/`. No funciona sin conexión, porque cada turno se calcula en el backend.
 - **Ambiente**: `backend/logic/environment.py`. Comida y temperatura.
 - **Tipos de celda**: `backend/logic/terrain.py`. Cada tipo dice si mata, qué habilidad pide para entrar y cómo modifica el combate. Su dibujo está en `TERRAIN_MARKS`, en `frontend/app.js`.
-- **Combate**: `backend/logic/combat.py`. Las reglas están explicadas al principio del archivo. El umbral de hambre y lo que se roba son estadísticas de la raza. Los `combat_modifiers` de una celda cambian la fuerza en los duelos.
+- **Reglas de cada raza**: `backend/organism/behaviors.py`. Cómo se mueve, cuándo ataca, a quién y si deja comida al morir en combate. Para una regla nueva, escribe su función y su `Behavior` ahí y asígnaselo a la raza en `race.py`. La pestaña Razas lo muestra sola.
+- **Combate**: `backend/logic/combat.py`. Los duelos y los robos, iguales para todas las razas. El umbral de hambre y lo que se roba son estadísticas de la raza. Los `combat_modifiers` de una celda cambian la fuerza en los duelos.
+- **Animaciones del tablero gráfico**: `frontend/graphic.js`. `update` decide cuándo pasa cada cosa dentro del turno y `DEATHS` cómo se ve cada muerte.
 - **Tienda**: `backend/logic/shop.py`. Precios, mejoras y puntos por turno.
 
 ## Uso
@@ -135,6 +137,7 @@ Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. 
 │   │   └── simulation.py    # Fases del turno
 │   ├── organism/
 │   │   ├── organism.py
+│   │   ├── behaviors.py     # Reglas que se asignan a cada raza
 │   │   └── race.py          # Razas y estadísticas
 │   └── tests/
 ├── frontend/                # FRONTEND

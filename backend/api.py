@@ -14,6 +14,7 @@ from backend.logic.shop import POINTS_PER_TURN, STARTING_POINTS, UPGRADES, apply
 from backend.logic.simulation import Simulation
 from backend.logic.terrain import TERRAINS
 from backend.organism.organism import Organism
+from backend.organism.behaviors import KINDS
 from backend.organism.race import ABILITIES, RACES, STATS
 
 MIN_SIZE = 2
@@ -265,6 +266,15 @@ def _race_json(race):
             for stat_id, name in STATS.items()
         ],
         "abilities": [name for ability, name in ABILITIES.items() if ability in race.abilities],
+        "behaviors": [
+            {
+                "id": kind,
+                "kind": kind_name,
+                "name": race.behaviors[kind].name,
+                "description": race.behaviors[kind].description,
+            }
+            for kind, kind_name in KINDS.items()
+        ],
     }
 
 

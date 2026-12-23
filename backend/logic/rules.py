@@ -1,4 +1,7 @@
-"""Mecánicas del juego que se pueden activar o desactivar en cada turno."""
+"""Mecánicas del juego que se pueden activar o desactivar en cada turno.
+
+Son interruptores para todo el tablero. Cómo se comporta cada raza está en organism/behaviors.py.
+"""
 from dataclasses import dataclass
 
 
@@ -12,7 +15,7 @@ class Rule:
 
 
 RULES = (
-    Rule("movement", "Movimiento", "Cada organismo elige una celda vecina y se mueve.", True),
+    Rule("movement", "Movimiento", "Los organismos se mueven según las reglas de su raza.", True),
     Rule("dispute_strength", "Fuerza en disputas",
          "La fuerza de la raza sube la probabilidad de ganar. Desactivada, gana uno al azar.", True),
     Rule("food_spawn", "Aparición de comida", "Las celdas pueden generar comida en cada turno."),
@@ -20,7 +23,7 @@ RULES = (
     Rule("energy", "Energía",
          "Vivir gasta energía en cada turno y comer la recupera. Al quedarse a cero, mueren de hambre.", True),
     Rule("combat", "Combate",
-         "Los que tienen hambre roban energía a un vecino. Si dos se atacan entre sí, solo gana uno.", True),
+         "Los organismos atacan según las reglas de su raza. Si dos se atacan entre sí, solo gana uno.", True),
     Rule("temperature", "Temperatura mortal",
          "Mueren si la celda está más fría o más caliente de lo que aguanta su raza.", True),
     Rule("deadly_cells", "Celdas mortales", "Las celdas de tipo mortal matan a quien entra.", True),

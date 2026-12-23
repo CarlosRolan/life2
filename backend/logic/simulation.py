@@ -148,8 +148,8 @@ class Simulation:
                 else:
                     my_debug(f"ORG=[{o.id}]{o.position} CELLs=>{cells_to_intent}", False)
                     
-                    #==============================SE ESCOGE UNA CELDA DE LAS DISPONIBLES al azar de las INTENDED
-                    chosen_cell = random.choice(cells_to_intent) #aqui es INTEDED o CHOSEN de otro
+                    #==============================LA RAZA ESCOGE UNA CELDA DE LAS DISPONIBLES (INTENDED)
+                    chosen_cell = o.race.behave("move", o, cells_to_intent) #aqui es INTEDED o CHOSEN de otro
                     
                     my_debug(f"{ColorCmd.CYAN}CHOSEN_MOVE [{o}]=>[{chosen_cell}]")
                     

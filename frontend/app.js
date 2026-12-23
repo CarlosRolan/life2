@@ -243,7 +243,7 @@ function restart() {
   stop();
   $("turn").textContent = "Turno 0";
   say("Pulsa Reproducir para que los organismos empiecen a moverse.");
-  resetGraphic();
+  resetGraphic(true);
 }
 
 // Flecha del que roba al que pierde energía, por encima de los organismos
@@ -763,6 +763,11 @@ function raceDetails(race, members) {
     element("p", {}, `${plural(members.length, "organismo", "organismos")} en el tablero.`),
     element("p", {}, `Habilidades: ${race.abilities.join(", ") || "ninguna"}.`),
     table(
+      "Cómo se comporta",
+      ["Regla", "Esta raza"],
+      race.behaviors.map((b) => [b.kind, `${b.name}. ${b.description}`]),
+    ),
+    table(
       "De dónde sale cada estadística",
       ["Estadística", "Base", "Mejoras", "Total"],
       race.stats.map((s) => [s.name, amount(s.base), upgrades(s), amount(s.total)]),
@@ -1001,24 +1006,26 @@ function drawPhase() {
 
 const raceColor = (organism) => races.get(organism.race).color;
 
-function resetGraphic() {
+// `appear`: los organismos nacen creciendo, al empezar una partida
+function resetGraphic(appear = false) {
   graphicBoard.setTerrain(
     allCells()
       .map((cell) => ({ ...cell, color: terrainAt(cell).color }))
       .filter((cell) => cell.color),
   );
-  graphicBoard.reset(size, organisms, food, raceColor);
+  graphicBoard.reset(size, organisms, food, raceColor, appear);
 }
 
 // Anima de una vez todas las fases del turno: van a su celda final, comen y mueren
 function moveGraphic({ frames }) {
   const dead = frames
     .flatMap(({ events }) => events.deaths ?? [])
-    .map(({ organism, cell }) => ({ id: organism, ...cell }));
+    .map(({ organism, cell, cause }) => ({ id: organism, ...cell, cause }));
   const attacks = frames.flatMap(({ events }) => events.attacks ?? []);
   const dropped = new Set(frames.flatMap(({ events }) => events.dropped ?? []).map(keyOf));
+  const meals = new Map(frames.flatMap(({ events }) => events.meals ?? []).map((m) => [keyOf(m.cell), m.organism]));
   const duration = TURN_MS[$("speed").value];
-  graphicBoard.update({ organisms, food, dead, attacks, dropped, duration, colorOf: raceColor });
+  graphicBoard.update({ organisms, food, dead, attacks, dropped, meals, duration, colorOf: raceColor });
 }
 
 function showBoard(value) {

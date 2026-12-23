@@ -3,11 +3,12 @@ import unittest
 from dataclasses import replace
 
 from app import app
-from backend.logic.combat import combat_stat
+from backend.logic.combat import combat_stat, fight
 from backend.logic.grid import Grid
 from backend.logic.simulation import Simulation
 from backend.logic.terrain import NORMAL
 from backend.organism.organism import Organism
+from backend.organism.behaviors import KINDS, Behavior
 from backend.organism.race import BASIC, Modifier, Stat
 
 
@@ -143,6 +144,25 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(self.fight([1, 1], rules={"combat": False})[1], [])
         apart = [{"id": 0, "row": 0, "col": 0, "energy": 1}, {"id": 1, "row": 0, "col": 2, "energy": 1}]
         self.assertNotIn("combat", [f["phase"] for f in self.play(organisms=apart, rules={"movement": False})["frames"]])
+
+    def test_each_organism_follows_the_rules_of_its_own_race(self):
+        calm = replace(BASIC, id="calm", behaviors={
+            "move": Behavior("Izquierda", "", lambda organism, cells: min(cells, key=lambda cell: cell.position[1])),
+            "attack": Behavior("Nunca", "", lambda organism: False),
+            "target": BASIC.behaviors["target"],
+            "death": Behavior("Nada", "", lambda organism: False),
+        })
+        for _ in range(10):
+            basic, other = Organism(0, (1, 1), energy=1), Organism(1, (1, 2), calm, energy=1)
+            grid = Grid(3, 3, [basic, other])
+            combat = fight(grid)
+            # Solo ataca la básica, sin duelo, y la otra muere sin dejar comida
+            self.assertEqual([(a["attacker"], a["duel"]) for a in combat["attacks"]], [(0, False)])
+            self.assertEqual((len(combat["deaths"]), combat["dropped"]), (1, []))
+
+            alone = Organism(0, (2, 3), calm)
+            Simulation(Grid(5, 5, [alone])).pass_turn_2()
+            self.assertEqual(alone.position[1], 2)
 
     def test_mutual_attack_is_a_duel_with_even_odds(self):
         random.seed(3)
@@ -291,6 +311,9 @@ class TurnTest(unittest.TestCase):
         stats = {stat["id"]: stat for stat in config["races"][0]["stats"]}
         self.assertEqual(stats["dispute_strength"]["total"], 1)
         self.assertEqual((stats["max_energy"]["total"], stats["energy_cost"]["total"]), (5, 1))
+        for race in config["races"]:
+            self.assertEqual([b["id"] for b in race["behaviors"]], list(KINDS))
+            self.assertTrue(all(b["name"] and b["description"] for b in race["behaviors"]))
         rules = {rule["id"]: rule for rule in config["rules"]}
         self.assertTrue(rules["combat"]["default"])
         self.assertFalse(rules["food_spawn"]["default"])
