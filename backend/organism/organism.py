@@ -1,7 +1,8 @@
 from enum import Enum
-from typing import Tuple
+from typing import Optional, Tuple
 
 from backend.logic.gridcell import CellState, GridCell
+from backend.organism.race import BASIC, Race
 
 class OrgState(Enum):
     READY = 0
@@ -18,12 +19,22 @@ class Organism:
     Each organism has a unique ID and a position in the grid.
     """
 
-    def __init__(self, id_: int, position: Tuple[int, int]) -> None:
+    def __init__(self, id_: int, position: Tuple[int, int], race: Race = BASIC, energy: Optional[int] = None) -> None:
         self._id = id_
         self._position = position
         self._state: OrgState = OrgState.READY
         #Para el futuro
         self._cellRef: GridCell = None  # Reference to the cell it occupies, if any
+        
+        self.race = race
+        self.energy = race.total("max_energy") if energy is None else energy
+        # Contadores de toda la partida
+        self.age = 0
+        self.turns_without_food = 0
+        self.meals = 0
+        self.moves = 0
+        self.disputes_won = 0
+        self.disputes_lost = 0
 
     @property
     def id(self) -> int:
@@ -44,6 +55,12 @@ class Organism:
             Tuple[int, int]: (x, y) position.
         """
         return self._position
+
+    def spend_move_energy(self) -> None:
+        self.energy = max(0, self.energy - self.race.total("move_cost"))
+
+    def recover_food_energy(self) -> None:
+        self.energy = min(self.race.total("max_energy"), self.energy + self.race.total("food_energy"))
 
     def __repr__(self) -> str:
         return f"_ORG({self._id}, {self._position})_"

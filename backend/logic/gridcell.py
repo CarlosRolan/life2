@@ -32,6 +32,9 @@ class GridCell:
         self._position: Tuple[int,int] = position_
         self._state: CellState = CellState.FREE
         self._symbol: str = "•"
+        self.has_food: bool = False
+        # Probabilidad propia de generar comida; None = usa la del tablero
+        self.food_probability: Optional[float] = None
         # REDUNDANT
         
         

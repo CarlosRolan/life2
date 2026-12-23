@@ -31,6 +31,9 @@ class Grid:
         self._width = width_ if width_ else self._DEFAULT_WIDTH
         self._organisms = organisms_ if organisms_ else self._DEFAULT_ORGS_DIAGONAL
         
+        # Probabilidad de que una celda sin comida genere una en cada turno
+        self.food_probability: float = 0.0
+        
         self._cells: dict[str:GridCell] = {}
         #Relleno el dict
         for i in range(self._height):
@@ -124,6 +127,16 @@ class Grid:
             
             return None
         
+    def spawn_food(self) -> List[GridCell]:
+        """Genera comida en las celdas que no tienen y devuelve las que la han generado."""
+        spawned = []
+        for cell in self._cells.values():
+            probability = self.food_probability if cell.food_probability is None else cell.food_probability
+            if not cell.has_food and random.random() < probability:
+                cell.has_food = True
+                spawned.append(cell)
+        return spawned
+
     def _get_adjacent_positions(self, position: Tuple[int, int]) -> List[Tuple[int, int]]:
         """
         Returns a list of all 8 adjacent positions (including diagonals)

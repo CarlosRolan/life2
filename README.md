@@ -25,23 +25,43 @@ El proyecto tiene dos partes separadas:
 
 ## API
 
-`POST /api/turn` calcula un turno. No guarda estado: el cliente envía dónde está cada organismo.
+`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística), las mecánicas y la probabilidad de comida por defecto.
+
+`POST /api/turn` calcula un turno. No guarda estado: el cliente envía el tablero entero y recibe cómo queda.
 
 ```json
-{"width": 12, "height": 12, "organisms": [{"id": 0, "row": 3, "col": 5}]}
+{
+  "width": 12,
+  "height": 12,
+  "organisms": [{"id": 0, "row": 3, "col": 5, "race": "basic", "energy": 20}],
+  "food": [{"row": 1, "col": 1}],
+  "food_probability": 0.03,
+  "cell_food_probabilities": [{"row": 4, "col": 4, "probability": 0.5}],
+  "rules": {"movement": true, "eating": false}
+}
 ```
 
-Las filas y columnas empiezan en 0. El tablero va de 2 a 30 por lado. Si algo no es válido responde `400` con `{"error": "..."}`.
+- Solo son obligatorios `width`, `height` y `organisms` (con `id`, `row` y `col`).
+- Las filas y columnas empiezan en 0. El tablero va de 2 a 30 por lado.
+- Cada organismo lleva también sus contadores: `age`, `turns_without_food`, `meals`, `moves`, `disputes_won` y `disputes_lost`. Hay que devolverlos en la petición siguiente.
+- Si algo no es válido responde `400` con `{"error": "..."}`.
 
-La respuesta tiene `organisms` (posiciones nuevas) y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
+La respuesta tiene `organisms`, `food` y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
 
 | `phase` | `events` |
 | --- | --- |
+| `food` | `spawned`: celdas con comida nueva |
 | `intentions` | `choices` (celda elegida por cada uno), `conflicts` (celdas en disputa), `blocked` (sin salida) |
 | `conflicts` | `resolved`: `cell`, `winner` y `losers` de cada disputa |
 | `moves` | `moves`: `organism`, `from` y `to` |
+| `eating` | `meals`: `organism` y `cell` |
 
-`intentions` y `conflicts` se repiten mientras queden disputas.
+`intentions` y `conflicts` se repiten mientras queden disputas. Las fases de una mecánica desactivada no aparecen.
+
+## Dónde se toca cada cosa
+
+- **Mecánicas**: `backend/logic/rules.py`. La página muestra sola las que añadas ahí.
+- **Razas y estadísticas**: `backend/organism/race.py`. El total de cada estadística es la base más sus mejoras.
 
 ## Uso
 
@@ -78,9 +98,11 @@ Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. 
 │   │   ├── cellPolicy.py    # Transiciones de estado de las celdas
 │   │   ├── gridcell.py
 │   │   ├── grid.py
+│   │   ├── rules.py         # Mecánicas activables
 │   │   └── simulation.py    # Fases del turno
 │   ├── organism/
-│   │   └── organism.py
+│   │   ├── organism.py
+│   │   └── race.py          # Razas y estadísticas
 │   └── tests/
 ├── frontend/                # FRONTEND
 │   ├── index.html

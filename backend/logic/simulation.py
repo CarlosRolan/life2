@@ -4,6 +4,7 @@ from typing import Callable, List, Tuple, Dict, Optional
 from backend.cmd.cmd import ColorCmd, calculate_cmd_arrow, log, my_debug
 
 from .grid import Grid
+from .rules import DEFAULT_RULES
 from ..organism.organism import Organism
 from .gridcell import GridCell, CellState
 from .cellPolicy import TransitionKey, TransitionHandler,apply_state_transition, block_org
@@ -14,8 +15,9 @@ class Simulation:
     and the turn-based update logic.
     """
 
-    def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str, dict], None]] = None) :
-        # Se llama al terminar cada fase del turno ("intentions", "conflicts", "moves")
+    def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str, dict], None]] = None, rules: Optional[Dict[str, bool]] = None) :
+        self._rules = {**DEFAULT_RULES, **(rules or {})}
+        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "eating")
         # con el nombre de la fase y un dict que explica lo que ha pasado en ella
         self._on_phase = on_phase
         
@@ -39,6 +41,13 @@ class Simulation:
     def _notify_phase(self, phase: str, details: dict):
         if self._on_phase:
             self._on_phase(phase, details)
+    
+    def _choose_winner(self, org_ids: List[int]) -> int:
+        if not self._rules["dispute_strength"]:
+            return random.choice(org_ids)
+        # Con la misma fuerza todos tienen la misma probabilidad (50-50 si son dos)
+        weights = [self._get_org_in_grid(org_id).race.total("dispute_strength") for org_id in org_ids]
+        return random.choices(org_ids, weights=weights)[0]
     
     def _intentions_details(self, orgs: List[Organism]) -> dict:
         return {
@@ -211,7 +220,7 @@ class Simulation:
             log(f"{ColorCmd.RED}CONFLICT_{i}_={conflict_pos}{ColorCmd.RESET} ORGS={list_orgs_id_in_conflict}")
             
             #IMPORTANTE SE ESCOGEEEEEE 1 ganador===============================================
-            winner_org_id = random.choice(list_orgs_id_in_conflict)  
+            winner_org_id = self._choose_winner(list_orgs_id_in_conflict)
             
             # Sacamos el ganador de la lista de ids en conflicto
             list_orgs_id_in_conflict.remove(winner_org_id)
@@ -222,12 +231,14 @@ class Simulation:
             
             # CELL GANADORA
             org_winner = self._get_org_in_grid(winner_org_id)
+            org_winner.disputes_won += 1
             cell_winner = self._grid.get_cell(org_winner.position)
             apply_state_transition(cell_winner, CellState.WINNER) # LOSER->WINNER o  NOT_FREE->WINNER
             
             # CELULA(S) PERDEDORAS            
             for losser_id in list_orgs_id_in_conflict:
                 org_looser = self._get_org_in_grid(losser_id)
+                org_looser.disputes_lost += 1
                 list_orgs_loosers.append(org_looser)
                 
                 cell_looser = self._grid.get_cell(org_looser.position)
@@ -289,6 +300,17 @@ class Simulation:
         
         self._turn += 1
         
+        for org in self._grid.orgs:
+            org.age += 1
+        
+        if self._rules["food_spawn"]:
+            self._notify_phase("food", {"spawned": [cell.position for cell in self._grid.spawn_food()]})
+        if self._rules["movement"]:
+            self._move_phases()
+        if self._rules["eating"]:
+            self._notify_phase("eating", {"meals": self._eat()})
+    
+    def _move_phases(self):
         self._comfirmed_moves.clear()
         self.calculate_intentions_2(self._grid._organisms)  
         self._notify_phase("intentions", self._intentions_details(self._grid._organisms))
@@ -302,7 +324,27 @@ class Simulation:
             for pos, org_id in self._comfirmed_moves.items()
         ]
         self.apply_moves_2()
+        for move in moves:
+            org = self._get_org_in_grid(move["organism"])
+            org.moves += 1
+            if self._rules["energy"]:
+                org.spend_move_energy()
         self._notify_phase("moves", {"moves": moves})
+    
+    def _eat(self) -> List[dict]:
+        meals = []
+        for org in self._grid.orgs:
+            cell = self._grid.get_cell(org.position)
+            if not cell.has_food:
+                org.turns_without_food += 1
+                continue
+            cell.has_food = False
+            org.turns_without_food = 0
+            org.meals += 1
+            if self._rules["energy"]:
+                org.recover_food_energy()
+            meals.append({"organism": org.id, "cell": cell.position})
+        return meals
     
     
     def random_cell_chose(pos_list: List[Tuple]):
