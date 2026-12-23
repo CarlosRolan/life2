@@ -57,7 +57,7 @@ class GraphicBoard {
   }
 
   // Anima hasta el final de un turno. `dead` son los que mueren, con la celda en la que mueren.
-  update({ organisms, food, dead, duration, colorOf }) {
+  update({ organisms, food, dead, attacks = [], dropped = new Set(), duration, colorOf }) {
     const now = performance.now();
     for (const organism of organisms) this.send(organism, now, duration, colorOf(organism));
     for (const death of dead) {
@@ -65,6 +65,16 @@ class GraphicBoard {
       if (!cell) continue;
       this.send({ ...death, race: cell.race }, now, duration, cell.color);
       cell.diesAt = now + duration;
+    }
+    // Las peleas van casi al final, cuando los rivales ya están juntos
+    for (const { attacker, victim } of attacks) {
+      const cell = this.cells.get(attacker);
+      const target = this.cells.get(victim);
+      if (!cell || !target) continue;
+      const at = now + duration * (0.55 + Math.random() * 0.15);
+      const lasts = Math.min(500, duration * 0.3);
+      cell.lunge = { target, at, lasts };
+      target.hurtAt = at + lasts / 2;
     }
     // La comida sale al empezar el turno y se la comen al final, cuando llegan a ella
     for (const [key, item] of this.food) {
@@ -76,7 +86,8 @@ class GraphicBoard {
       this.food.set(key, {
         x: col + 0.5 + (Math.random() - 0.5) * 0.6,
         y: row + 0.5 + (Math.random() - 0.5) * 0.6,
-        bornAt: duration ? now + Math.random() * duration * 0.3 : -Infinity,
+        // La que deja un muerto sale cuando se deshace
+        bornAt: !duration ? -Infinity : now + (dropped.has(key) ? duration : Math.random() * duration * 0.3),
       });
     }
   }
@@ -193,6 +204,17 @@ class GraphicBoard {
       }
       const goal = GraphicBoard.goal(cell, now);
       const t = (now / 1000) * cell.pace + cell.phase;
+      if (cell.lunge) {
+        // Embestida: se echa sobre la víctima y vuelve a su sitio
+        const { target, at, lasts } = cell.lunge;
+        const progress = (now - at) / lasts;
+        if (progress > 1) cell.lunge = null;
+        else if (progress > 0) {
+          const push = 0.6 * Math.sin(progress * Math.PI);
+          goal.x += (target.x - cell.x) * push;
+          goal.y += (target.y - cell.y) * push;
+        }
+      }
       goal.x += wander * (Math.sin(t * 0.9) + 0.5 * Math.sin(t * 1.7 + 2));
       goal.y += wander * (Math.cos(t * 0.8 + 1) + 0.5 * Math.sin(t * 1.5));
       for (let i = 0; i < steps; i++) {
@@ -370,6 +392,13 @@ class GraphicBoard {
     context.globalAlpha = 0.55 * (1 - dying);
     context.fillStyle = cell.color;
     context.fill();
+    // Destello rojo al recibir un ataque
+    const hurt = cell.hurtAt && now > cell.hurtAt ? Math.max(0, 1 - (now - cell.hurtAt) / 500) : 0;
+    if (hurt) {
+      context.globalAlpha = 0.8 * hurt * (1 - dying);
+      context.fillStyle = "#ff2f4b";
+      context.fill();
+    }
     context.globalAlpha = 0.95 * (1 - dying);
     context.strokeStyle = cell.color;
     context.lineWidth = 0.045;

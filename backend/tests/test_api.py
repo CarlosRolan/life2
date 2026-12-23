@@ -103,25 +103,86 @@ class TurnTest(unittest.TestCase):
         hungry = {"id": 0, "row": 1, "col": 1, "energy": 3, "turns_without_food": 9}
         food = [{"row": 1, "col": 1}]
         org = self.play(organisms=[hungry], food=food, rules={"movement": False})["organisms"][0]
-        self.assertEqual((org["energy"], org["turns_without_food"], org["meals"], org["age"]), (8, 0, 1, 1))
+        self.assertEqual((org["energy"], org["turns_without_food"], org["meals"], org["age"]), (3, 0, 1, 1))
 
-        full = {**hungry, "energy": 18}
+        full = {**hungry, "energy": 5}
         org = self.play(organisms=[full], food=food, rules={"movement": False})["organisms"][0]
-        self.assertEqual(org["energy"], 20)
+        self.assertEqual(org["energy"], 4)
 
-    def test_moving_spends_energy_down_to_zero_and_nobody_dies(self):
-        for energy, expected in ((3, 2), (0, 0)):
-            org = self.play(organisms=[{"id": 0, "row": 1, "col": 1, "energy": energy}])["organisms"][0]
-            self.assertEqual((org["energy"], org["moves"], org["turns_without_food"]), (expected, 1, 1))
+    def test_living_spends_energy_until_they_starve(self):
+        organisms = [{"id": 0, "row": 1, "col": 1}]
+        for energy in (4, 3, 2, 1):
+            organisms = self.play(organisms=organisms)["organisms"]
+            self.assertEqual(organisms[0]["energy"], energy)
+        data = self.play(organisms=organisms)
+        self.assertEqual(data["organisms"], [])
+        self.assertEqual([d["cause"] for d in self.deaths(data)], ["hunger"])
+        self.assertEqual(data["food"], [])  # solo el combate deja comida
+
+        slow = self.play(upgrades={"basic": {"metabolism": 3}})["organisms"][0]
+        self.assertEqual(slow["energy"], 4.3)
+
+    def fight(self, energies, row=1, **changes):
+        """Un turno sin moverse con organismos en fila, uno al lado de otro."""
+        organisms = [{"id": i, "row": row, "col": i, "energy": e} for i, e in enumerate(energies)]
+        rules = {"movement": False, "energy": False, **changes.pop("rules", {})}
+        data = self.play(organisms=organisms, rules=rules, **changes)
+        attacks = [a for frame in data["frames"] for a in frame["events"].get("attacks", [])]
+        return data, attacks, {o["id"]: o["energy"] for o in data["organisms"]}
+
+    def test_hungry_organism_always_robs_a_neighbour_that_does_not_attack_it(self):
+        for _ in range(20):
+            data, attacks, energies = self.fight([2, 5])
+            self.assertEqual(energies, {0: 3, 1: 4})
+            self.assertEqual([(a["attacker"], a["victim"], a["duel"]) for a in attacks], [(0, 1, False)])
+        self.assertEqual([o["robberies"] for o in data["organisms"]], [1, 0])
+        self.assertEqual([o["times_robbed"] for o in data["organisms"]], [0, 1])
+
+    def test_only_hungry_neighbours_fight(self):
+        self.assertEqual(self.fight([3, 3])[1], [])
+        self.assertEqual(self.fight([1, 1], rules={"combat": False})[1], [])
+        apart = [{"id": 0, "row": 0, "col": 0, "energy": 1}, {"id": 1, "row": 0, "col": 2, "energy": 1}]
+        self.assertNotIn("combat", [f["phase"] for f in self.play(organisms=apart, rules={"movement": False})["frames"]])
+
+    def test_mutual_attack_is_a_duel_with_even_odds(self):
+        random.seed(3)
+        wins = 0
+        for _ in range(600):
+            _, attacks, energies = self.fight([2, 2])
+            self.assertEqual(len(attacks), 1)
+            self.assertTrue(attacks[0]["duel"])
+            self.assertEqual(sorted(energies.values()), [1, 3])
+            wins += energies[0] == 3
+        self.assertTrue(0.43 < wins / 600 < 0.57, wins)
+
+    def test_killed_organism_drops_food_and_nobody_takes_its_cell(self):
+        data, _, energies = self.fight([1, 1])
+        dead = self.deaths(data)[0]
+        killer = data["organisms"][0]
+        self.assertEqual((dead["cause"], dead["killer"], killer["kills"]), ("combat", killer["id"], 1))
+        self.assertEqual(energies, {killer["id"]: 2})
+        self.assertEqual(data["food"], [dead["cell"]])
+        self.assertEqual((killer["row"], killer["col"]), (1, killer["id"]))
+
+    def test_each_organism_attacks_once_and_energy_is_only_moved(self):
+        random.seed(5)
+        for _ in range(200):
+            energies = [random.randint(1, 5) for _ in range(5)]
+            data, attacks, after = self.fight(energies)
+            attackers = [a["attacker"] for a in attacks] + [a["victim"] for a in attacks if a["duel"]]
+            self.assertEqual(len(attackers), len(set(attackers)))
+            self.assertTrue(all(energies[i] <= 2 for i in attackers))
+            self.assertEqual(sum(after.values()), sum(energies))
+            self.assertEqual(len(data["food"]), 5 - len(after))
 
     def test_rules_can_be_turned_off(self):
-        off = {"movement": False, "dispute_strength": False, "food_spawn": False, "eating": False, "energy": False}
+        off = {"movement": False, "dispute_strength": False, "food_spawn": False, "eating": False, "energy": False, "combat": False}
         data = self.play(rules=off, environment={"food_probability": 1}, food=[{"row": 1, "col": 1}])
         self.assertEqual(data["frames"], [])
         self.assertEqual(data["food"], [{"row": 1, "col": 1}])
         org = data["organisms"][0]
-        self.assertEqual((org["row"], org["col"], org["energy"], org["meals"]), (1, 1, 20, 0))
-        self.assertEqual(self.play(rules={"energy": False})["organisms"][0]["energy"], 20)
+        self.assertEqual((org["row"], org["col"], org["energy"], org["meals"]), (1, 1, 5, 0))
+        self.assertEqual(self.play(rules={"energy": False})["organisms"][0]["energy"], 5)
 
     def test_dispute_strength_changes_the_odds_only_when_active(self):
         strong = replace(BASIC, id="strong", stats={
@@ -150,18 +211,18 @@ class TurnTest(unittest.TestCase):
         data = self.buy(10, {"reserves": 1}).get_json()
         self.assertEqual((data["points"], data["levels"]), (4, {"reserves": 2}))
         energy = next(s for s in data["race"]["stats"] if s["id"] == "max_energy")
-        self.assertEqual((energy["base"], energy["total"], len(energy["modifiers"])), (20, 30, 1))
+        self.assertEqual((energy["base"], energy["total"], len(energy["modifiers"])), (5, 7, 1))
 
         self.assertEqual(self.buy(2, {}).status_code, 400)
         self.assertEqual(self.buy(999, {"reserves": 5}).status_code, 400)
         self.assertEqual(self.buy(10, {}, "wings").status_code, 400)
 
     def test_upgrades_apply_in_the_turn(self):
-        org = {"id": 0, "row": 1, "col": 1, "energy": 20}
-        body = {"organisms": [org], "food": [{"row": 1, "col": 1}], "rules": {"movement": False}}
-        self.assertEqual(self.play(**body)["organisms"][0]["energy"], 20)
+        org = {"id": 0, "row": 1, "col": 1, "energy": 5}
+        body = {"organisms": [org], "food": [{"row": 1, "col": 1}], "rules": {"movement": False, "energy": False}}
+        self.assertEqual(self.play(**body)["organisms"][0]["energy"], 5)
         upgraded = self.play(**body, upgrades={"basic": {"reserves": 1, "digestion": 0}})
-        self.assertEqual(upgraded["organisms"][0]["energy"], 25)
+        self.assertEqual(upgraded["organisms"][0]["energy"], 6)
         self.assertEqual(upgraded["points_earned"], 1)
 
     def deaths(self, data):
@@ -212,7 +273,7 @@ class TurnTest(unittest.TestCase):
         cell.terrain = replace(NORMAL, combat_modifiers={"dispute_strength": (Modifier("Altura", 2),)})
         organism = Organism(0, (0, 0))
         self.assertEqual(combat_stat(organism, cell, "dispute_strength").total, 3)
-        self.assertEqual(combat_stat(organism, cell, "max_energy").total, 20)
+        self.assertEqual(combat_stat(organism, cell, "max_energy").total, 5)
 
     def test_browsers_cannot_keep_old_page_files(self):
         html = self.client.get("/").get_data(as_text=True)
@@ -220,17 +281,19 @@ class TurnTest(unittest.TestCase):
             self.assertRegex(html, rf'"/{name}\?v=[0-9a-f]{{12}}"')
         old = {"If-Modified-Since": "Sat, 20 Oct 2018 01:46:40 GMT"}
         for path in ("/", "/app.js", "/style.css", "/favicon.svg"):
-            response = self.client.get(path, headers=old)
-            self.assertEqual(response.status_code, 200)
-            self.assertNotIn("Last-Modified", response.headers)
-            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            with self.client.get(path, headers=old) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("Last-Modified", response.headers)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_config_explains_every_stat(self):
         config = self.client.get("/api/config").get_json()
         stats = {stat["id"]: stat for stat in config["races"][0]["stats"]}
         self.assertEqual(stats["dispute_strength"]["total"], 1)
-        self.assertIsNone(stats["max_turns_without_food"]["total"])
-        self.assertFalse({r["id"]: r for r in config["rules"]}["combat"]["implemented"])
+        self.assertEqual((stats["max_energy"]["total"], stats["energy_cost"]["total"]), (5, 1))
+        rules = {rule["id"]: rule for rule in config["rules"]}
+        self.assertTrue(rules["combat"]["default"])
+        self.assertFalse(rules["food_spawn"]["default"])
 
     def test_invalid_bodies_return_400(self):
         org = {"id": 0, "row": 0, "col": 0}
@@ -242,7 +305,7 @@ class TurnTest(unittest.TestCase):
             {"width": 5, "height": 5, "organisms": [org, {"id": 0, "row": 1, "col": 0}]},
             {"width": 5, "height": 5, "organisms": [{**org, "race": "zebra"}]},
             {"width": 5, "height": 5, "organisms": [{**org, "energy": 999}]},
-            {"width": 5, "height": 5, "organisms": [org], "rules": {"combat": True}},
+            {"width": 5, "height": 5, "organisms": [org], "rules": {"mutations": True}},
             {"width": 5, "height": 5, "organisms": [org], "environment": {"food_probability": 2}},
             {"width": 5, "height": 5, "organisms": [org], "environment": {"temperature": "x"}},
             {"width": 5, "height": 5, "organisms": [org], "environment": {"oscillation": {"target": 5, "turns": 0}}},

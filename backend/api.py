@@ -23,7 +23,8 @@ MIN_TEMPERATURE, MAX_TEMPERATURE = -100, 200
 MAX_VARIATION = 50
 MAX_OSCILLATION_TURNS = 1000
 # Contadores de cada organismo que el cliente guarda entre turnos
-COUNTERS = ("age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost")
+COUNTERS = ("age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost",
+            "robberies", "times_robbed", "kills")
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -96,7 +97,7 @@ def _parse_organism(item, width, height, races):
         _require_int(item.get("id"), "id", 0, MAX_SIZE * MAX_SIZE),
         _parse_position(item, width, height),
         race,
-        _require_int(item.get("energy", max_energy), "energy", 0, max_energy),
+        _require_number(item.get("energy", max_energy), "energy", 0, max_energy),
     )
     for name in COUNTERS:
         setattr(organism, name, _require_int(item.get(name, 0), name, 0, MAX_COUNTER))
@@ -188,6 +189,12 @@ def _events(phase, details):
         return {"meals": [{**meal, "cell": _cell(meal["cell"])} for meal in details["meals"]]}
     if phase == "deaths":
         return {"deaths": [{**death, "cell": _cell(death["cell"])} for death in details["deaths"]]}
+    if phase == "combat":
+        return {
+            "attacks": [{**item, "from": _cell(item["from"]), "to": _cell(item["to"])} for item in details["attacks"]],
+            "deaths": [{**death, "cell": _cell(death["cell"])} for death in details["deaths"]],
+            "dropped": [_cell(pos) for pos in details["dropped"]],
+        }
     if phase == "intentions":
         return {
             "choices": [{"organism": org_id, "to": _cell(pos)} for org_id, pos in details["choices"].items()],

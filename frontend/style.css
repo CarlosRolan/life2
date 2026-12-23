@@ -58,6 +58,8 @@ main {
 #board .arrow, #board .cross { fill: none; stroke-width: .1; stroke-linecap: round; stroke-linejoin: round; }
 #board .arrow { stroke: var(--moving); }
 #board .cross { stroke: var(--conflict); }
+#board .attack { fill: none; stroke: var(--conflict); stroke-width: .09; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#board .attack.duel { stroke: #ff9d1f; }
 #board .option { fill: #7f92d6; }
 #board .food { fill: var(--food); }
 #board .zone { fill: var(--food); }
@@ -206,6 +208,8 @@ input[type="range"] { width: 100%; margin: .25rem 0 0; accent-color: var(--ink);
 .legend .LOSER { background: var(--loser); }
 .legend .BLOCKED { background: var(--blocked); }
 .legend .CONFLICT { background: var(--conflict); border-radius: 2px; }
+.legend .ATTACK, .legend .DUEL { height: .3rem; border: 0; border-radius: 2px; background: var(--conflict); }
+.legend .DUEL { background: #ff9d1f; }
 .legend .FOOD { width: .7rem; height: .7rem; background: var(--food); }
 
 main.debugging #settings { grid-template-columns: repeat(3, minmax(0, 1fr)); }

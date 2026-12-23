@@ -22,6 +22,7 @@ const PHASES = {
   intentions: "eligen celda",
   conflicts: "se resuelven las disputas",
   moves: "se mueven",
+  combat: "combaten",
   deaths: "mueren",
   eating: "comen",
   idle: "no pasa nada",
@@ -36,15 +37,17 @@ const FIELDS = [
   ["Estado", (o) => STATES[states.get(o.id)]],
   ["Raza", (o) => races.get(o.race).name],
   ["Edad", (o) => plural(o.age, "turno", "turnos")],
-  ["Energía", (o) => `${o.energy} de ${stat(o, "max_energy")}`],
-  ["Turnos sin comer", (o) => `${o.turns_without_food} de ${amount(stat(o, "max_turns_without_food"))}`],
+  ["Energía", (o) => `${amount(o.energy)} de ${amount(stat(o, "max_energy"))}`],
+  ["Turnos sin comer", (o) => o.turns_without_food],
   ["Temperatura", (o) => `${degrees(temperatureAt(o))} (aguanta de ${stat(o, "min_temperature")} a ${stat(o, "max_temperature")})`],
   ["Comidas", (o) => o.meals],
   ["Movimientos", (o) => o.moves],
   ["Disputas", (o) => `ganadas ${o.disputes_won}, perdidas ${o.disputes_lost}`],
+  ["Combate", (o) => `ha robado ${plural(o.robberies, "vez", "veces")}, le han robado ${o.times_robbed}`],
+  ["Ha matado a", (o) => plural(o.kills, "organismo", "organismos")],
 ];
 
-const COUNTERS = ["age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost"];
+const COUNTERS = ["age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost", "robberies", "times_robbed", "kills"];
 const FIRST_RACE = "basic";
 
 let baseRaces = []; // razas sin mejoras, como las describe el backend
@@ -73,10 +76,10 @@ const degrees = (value) => `${value.toLocaleString("es", { maximumFractionDigits
 const foodProbabilityAt = (cell) =>
   cellSettings.get(keyOf(cell))?.food_probability ?? Number($("food-probability").value) / 100;
 const terrainAt = (cell) => terrains.get(cellSettings.get(keyOf(cell))?.terrain ?? "normal");
-const amount = (value) => (value === null ? "∞" : value);
+const amount = (value) => (value === null ? "∞" : value.toLocaleString("es"));
 const stat = (organism, id) => races.get(organism.race).stats.find((s) => s.id === id).total;
 
-let size, organisms, turn, nodes, marks, zones, foodLayer, labels, pickLayer;
+let size, organisms, turn, nodes, marks, zones, foodLayer, labels, pickLayer, attackLayer;
 let states; // id -> estado en la fase que se está viendo
 let selected = null;
 let current = null; // turno que se está viendo: resultado del backend y fase actual
@@ -228,6 +231,7 @@ function restart() {
     place(organism);
   }
   pickLayer = svg("g", {}, board);
+  attackLayer = svg("g", {}, board);
   drawFood();
   refreshEnvironment();
   drawZones();
@@ -242,14 +246,33 @@ function restart() {
   resetGraphic();
 }
 
+// Flecha del que roba al que pierde energía, por encima de los organismos
+function drawAttacks(attacks) {
+  attackLayer.replaceChildren();
+  for (const { from, to, duel } of attacks) {
+    const angle = (Math.atan2(to.row - from.row, to.col - from.col) * 180) / Math.PI;
+    const length = Math.hypot(to.row - from.row, to.col - from.col) - 0.25;
+    svg(
+      "path",
+      {
+        class: `attack${duel ? " duel" : ""}`,
+        d: `M0 0H${length}M${length - 0.18} -.15 ${length} 0 ${length - 0.18} .15`,
+        transform: `translate(${from.col + 0.5} ${from.row + 0.5}) rotate(${angle})`,
+      },
+      attackLayer,
+    );
+  }
+}
+
 function drawFrame(frame) {
   marks.replaceChildren();
+  drawAttacks(frame.events.attacks ?? []);
   for (const cell of frame.cells) {
     if (cell.organism !== null) {
       setState(cell.organism, cell.state);
       continue;
     }
-    if (frame.phase === "moves" || frame.phase === "eating") continue;
+    if (["moves", "deaths", "combat", "eating"].includes(frame.phase)) continue;
     const at = `translate(${cell.col + 0.5} ${cell.row + 0.5})`;
     if (cell.state === "CONFLICT") {
       svg("path", { class: "cross", d: "M-.2-.2 .2 .2M.2-.2-.2 .2", transform: at }, marks);
@@ -265,6 +288,8 @@ const CAUSES = {
   heat: (death) => `de calor, a ${degrees(death.temperature)}`,
   cold: (death) => `de frío, a ${degrees(death.temperature)}`,
   deadly_cell: () => "en una celda mortal",
+  hunger: () => "de hambre",
+  combat: (death) => `en combate contra el organismo ${death.killer}`,
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -272,6 +297,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function describe({ phase, events }) {
   if (phase === "idle") return "No ha pasado nada: las mecánicas que mueven el turno están desactivadas.";
   if (phase === "food") return `Aparece comida en ${plural(events.spawned.length, "celda", "celdas")}.`;
+  if (phase === "combat") return describeCombat(events);
   if (phase === "deaths") return `${plural(events.deaths.length, "organismo muere", "organismos mueren")}.`;
   if (phase === "eating") return `${plural(events.meals.length, "organismo ha comido", "organismos han comido")}.`;
   if (phase === "moves") {
@@ -301,6 +327,14 @@ function organismRefs(ids) {
   });
 }
 
+function describeCombat({ attacks, deaths: dead }) {
+  const duels = attacks.filter((attack) => attack.duel).length;
+  return (
+    `${plural(attacks.length, "ataque", "ataques")}, ${plural(duels, "duelo", "duelos")}. ` +
+    (dead.length ? `${plural(dead.length, "organismo muere", "organismos mueren")}.` : "No muere nadie.")
+  );
+}
+
 function explainPhase({ phase, events }, isFirstChoice) {
   if (phase === "idle") {
     return { title: "No pasa nada", summary: "Activa alguna mecánica en el Debugger panel.", lines: [] };
@@ -310,6 +344,20 @@ function explainPhase({ phase, events }, isFirstChoice) {
       title: "Aparece comida",
       summary: `Hay comida nueva en ${plural(events.spawned.length, "celda", "celdas")}.`,
       lines: events.spawned.map((cell) => [`Celda ${position(cell)}`]),
+    };
+  }
+  if (phase === "combat") {
+    const killed = new Set(events.deaths.map((death) => death.organism));
+    return {
+      title: "Combaten",
+      summary: describeCombat(events),
+      lines: events.attacks.map(({ attacker, victim, duel, stolen }) => [
+        ...(duel ? ["Duelo: gana "] : []),
+        organismRef(attacker),
+        `${duel ? " y" : ""} roba ${amount(stolen)} de energía a `,
+        organismRef(victim),
+        killed.has(victim) ? ", que muere y deja comida" : "",
+      ]),
     };
   }
   if (phase === "deaths") {
@@ -405,11 +453,13 @@ function renderRecord(record) {
   const { phases, entry, list, summary } = record;
   const disputes = phases.reduce((total, p) => total + (p.events.conflicts?.length ?? 0), 0);
   const eating = phases.find((p) => p.phase === "eating");
-  const dying = phases.find((p) => p.phase === "deaths");
+  const dead = phases.reduce((total, p) => total + (p.events.deaths?.length ?? 0), 0);
+  const combat = phases.find((p) => p.phase === "combat");
   summary.textContent =
     plural(disputes, "disputa", "disputas") +
     (eating ? `, ${plural(eating.events.meals.length, "comida", "comidas")}` : "") +
-    (dying ? `, ${plural(dying.events.deaths.length, "muerte", "muertes")}` : "");
+    (combat ? `, ${plural(combat.events.attacks.length, "ataque", "ataques")}` : "") +
+    (dead ? `, ${plural(dead, "muerte", "muertes")}` : "");
   list.replaceChildren(...(entry.open ? phases.map((_, index) => renderPhase(record, index)) : []));
 }
 
@@ -640,7 +690,7 @@ board.addEventListener("pointercancel", () => (drag = null));
 
 // --- Razas ---
 
-const signed = (value) => (value > 0 ? `+${value}` : String(value));
+const signed = (value) => (value > 0 ? "+" : "") + amount(value);
 
 function average(members, name) {
   const total = members.reduce((sum, organism) => sum + organism[name], 0);
@@ -694,7 +744,7 @@ function raceDetails(race, members) {
   const upgrades = (s) =>
     s.modifiers.map((m) => `${m.source}: ${signed(m.amount)}`).join(", ") || "Ninguna";
   const sum = (name) => members.reduce((total, organism) => total + organism[name], 0);
-  const graphic = [
+  const counters = [
     ["Energía", "energy"],
     ["Edad en turnos", "age"],
     ["Turnos sin comer", "turns_without_food"],
@@ -702,6 +752,9 @@ function raceDetails(race, members) {
     ["Movimientos", "moves"],
     ["Disputas ganadas", "disputes_won"],
     ["Disputas perdidas", "disputes_lost"],
+    ["Robos hechos", "robberies"],
+    ["Robos sufridos", "times_robbed"],
+    ["Muertes causadas", "kills"],
   ];
   return element(
     "article",
@@ -717,7 +770,7 @@ function raceDetails(race, members) {
     table(
       "Cómo va la raza",
       ["Dato", "Media", "Suma"],
-      graphic.map(([label, name]) => [label, average(members, name), sum(name)]),
+      counters.map(([label, name]) => [label, average(members, name), amount(sum(name))]),
     ),
   );
 }
@@ -902,6 +955,7 @@ function showPhase(index) {
       Object.assign(organisms.find((o) => o.id === move.organism), move.to);
     }
     events.spawned?.forEach((cell) => food.add(keyOf(cell)));
+    events.dropped?.forEach((cell) => food.add(keyOf(cell)));
     events.meals?.forEach((meal) => food.delete(keyOf(meal.cell)));
     for (const death of events.deaths ?? []) {
       organisms = organisms.filter((o) => o.id !== death.organism);
@@ -961,7 +1015,10 @@ function moveGraphic({ frames }) {
   const dead = frames
     .flatMap(({ events }) => events.deaths ?? [])
     .map(({ organism, cell }) => ({ id: organism, ...cell }));
-  graphicBoard.update({ organisms, food, dead, duration: TURN_MS[$("speed").value], colorOf: raceColor });
+  const attacks = frames.flatMap(({ events }) => events.attacks ?? []);
+  const dropped = new Set(frames.flatMap(({ events }) => events.dropped ?? []).map(keyOf));
+  const duration = TURN_MS[$("speed").value];
+  graphicBoard.update({ organisms, food, dead, attacks, dropped, duration, colorOf: raceColor });
 }
 
 function showBoard(value) {
@@ -989,6 +1046,7 @@ function describeTurn(frames) {
   const count = (name) => frames.reduce((total, { events }) => total + (events[name]?.length ?? 0), 0);
   const parts = [
     [count("moves"), "se mueve", "se mueven"],
+    [count("attacks"), "ataca", "atacan"],
     [count("meals"), "come", "comen"],
     [count("deaths"), "muere", "mueren"],
   ];

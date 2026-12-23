@@ -15,7 +15,7 @@ class Upgrade:
     costs: Tuple[int, ...]  # precio de cada nivel; al acabarse, está al máximo
     # Una mejora sube una estadística o da una habilidad
     stat: Optional[str] = None
-    amount: int = 0  # lo que suma cada nivel
+    amount: float = 0  # lo que suma cada nivel
     ability: Optional[str] = None
 
 
@@ -23,7 +23,8 @@ UPGRADES = {
     upgrade.id: upgrade
     for upgrade in (
         Upgrade("strength", "Más fuerza", (5, 10, 15, 20, 25), "dispute_strength", 1),
-        Upgrade("reserves", "Más reservas", (3, 6, 9, 12, 15), "max_energy", 5),
+        Upgrade("reserves", "Más reservas", (3, 6, 9, 12, 15), "max_energy", 1),
+        Upgrade("metabolism", "Metabolismo lento", (5, 10, 15, 20, 25), "energy_cost", -0.1),
         Upgrade("digestion", "Mejor digestión", (4, 8, 12, 16, 20), "food_energy", 1),
         Upgrade("cold", "Resistencia al frío", (4, 8, 12, 16, 20), "min_temperature", -5),
         Upgrade("heat", "Resistencia al calor", (4, 8, 12, 16, 20), "max_temperature", 5),

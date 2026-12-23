@@ -19,7 +19,7 @@ class Organism:
     Each organism has a unique ID and a position in the grid.
     """
 
-    def __init__(self, id_: int, position: Tuple[int, int], race: Race = BASIC, energy: Optional[int] = None) -> None:
+    def __init__(self, id_: int, position: Tuple[int, int], race: Race = BASIC, energy: Optional[float] = None) -> None:
         self._id = id_
         self._position = position
         self._state: OrgState = OrgState.READY
@@ -35,6 +35,9 @@ class Organism:
         self.moves = 0
         self.disputes_won = 0
         self.disputes_lost = 0
+        self.robberies = 0
+        self.times_robbed = 0
+        self.kills = 0
 
     @property
     def id(self) -> int:
@@ -56,11 +59,30 @@ class Organism:
         """
         return self._position
 
-    def spend_move_energy(self) -> None:
-        self.energy = max(0, self.energy - self.race.total("move_cost"))
+    @property
+    def is_hungry(self) -> bool:
+        return self.energy <= self.race.total("hunger_threshold")
+
+    def _change_energy(self, amount: float) -> None:
+        energy = min(self.race.total("max_energy"), max(0, self.energy + amount))
+        # El gasto por turno puede tener decimales: se redondea para no arrastrar errores
+        self.energy = round(energy, 2)
+
+    def spend_turn_energy(self) -> None:
+        self._change_energy(-self.race.total("energy_cost"))
 
     def recover_food_energy(self) -> None:
-        self.energy = min(self.race.total("max_energy"), self.energy + self.race.total("food_energy"))
+        self._change_energy(self.race.total("food_energy"))
+
+    def steal_from(self, victim: "Organism") -> float:
+        """Roba energía a otro organismo y devuelve cuánta."""
+        stolen = min(victim.energy, self.race.total("steal_energy"))
+        victim._change_energy(-stolen)
+        self._change_energy(stolen)
+        self.turns_without_food = 0
+        self.robberies += 1
+        victim.times_robbed += 1
+        return stolen
 
     def __repr__(self) -> str:
         return f"_ORG({self._id}, {self._position})_"

@@ -3,6 +3,7 @@ from typing import Callable, List, Tuple, Dict, Optional
 
 from backend.cmd.cmd import ColorCmd, calculate_cmd_arrow, log, my_debug
 
+from .combat import fight
 from .grid import Grid
 from .rules import DEFAULT_RULES
 from ..organism.organism import Organism
@@ -17,7 +18,7 @@ class Simulation:
 
     def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str, dict], None]] = None, rules: Optional[Dict[str, bool]] = None) :
         self._rules = {**DEFAULT_RULES, **(rules or {})}
-        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "deaths", "eating")
+        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "deaths", "combat", "eating")
         # con el nombre de la fase y un dict que explica lo que ha pasado en ella
         self._on_phase = on_phase
         
@@ -311,12 +312,20 @@ class Simulation:
         deaths = self._die()
         if deaths:
             self._notify_phase("deaths", {"deaths": deaths})
+        if self._rules["combat"]:
+            combat = fight(self._grid, use_strength=self._rules["dispute_strength"])
+            if combat["attacks"]:
+                self._notify_phase("combat", combat)
         if self._rules["eating"]:
             food_on_board = any(cell.has_food for cell in self._grid.cells.values())
             meals = self._eat()
             # Sin comida en el tablero la fase no tendría nada que contar
             if food_on_board or self._rules["food_spawn"]:
                 self._notify_phase("eating", {"meals": meals})
+        if self._rules["energy"]:
+            starved = self._spend_energy()
+            if starved:
+                self._notify_phase("deaths", {"deaths": starved})
     
     def _move_phases(self):
         self._comfirmed_moves.clear()
@@ -335,8 +344,6 @@ class Simulation:
         for move in moves:
             org = self._get_org_in_grid(move["organism"])
             org.moves += 1
-            if self._rules["energy"]:
-                org.spend_move_energy()
         self._notify_phase("moves", {"moves": moves})
     
     def _death_cause(self, org: Organism, cell: GridCell) -> Optional[str]:
@@ -356,13 +363,26 @@ class Simulation:
             cell = self._grid.get_cell(org.position)
             cause = self._death_cause(org, cell)
             if cause:
-                self._grid.remove_organism(org)
-                deaths.append({
-                    "organism": org.id,
-                    "cell": cell.position,
-                    "cause": cause,
-                    "temperature": round(cell.temperature, 1),
-                })
+                deaths.append(self._kill(org, cause))
+        return deaths
+    
+    def _kill(self, org: Organism, cause: str) -> dict:
+        cell = self._grid.get_cell(org.position)
+        self._grid.remove_organism(org)
+        return {
+            "organism": org.id,
+            "cell": cell.position,
+            "cause": cause,
+            "temperature": round(cell.temperature, 1),
+        }
+    
+    def _spend_energy(self) -> List[dict]:
+        """Gasto de vivir un turno. Devuelve los que mueren de hambre."""
+        deaths = []
+        for org in list(self._grid.orgs):
+            org.spend_turn_energy()
+            if org.energy <= 0:
+                deaths.append(self._kill(org, "hunger"))
         return deaths
     
     def _eat(self) -> List[dict]:
@@ -375,8 +395,7 @@ class Simulation:
             cell.has_food = False
             org.turns_without_food = 0
             org.meals += 1
-            if self._rules["energy"]:
-                org.recover_food_energy()
+            org.recover_food_energy()
             meals.append({"organism": org.id, "cell": cell.position})
         return meals
     

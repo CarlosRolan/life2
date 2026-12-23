@@ -20,7 +20,7 @@ class Terrain:
     # Habilidad que hace falta para entrar; None = puede entrar cualquiera
     required_ability: Optional[str] = None
     # Estadística -> lo que suma o resta al organismo que combate en ella.
-    # Lo leerá el combate (ver combat.py); de momento no tiene efecto.
+    # Cambian las estadísticas de quien combate en la celda (ver combat.py).
     combat_modifiers: Dict[str, Tuple[Modifier, ...]] = field(default_factory=dict)
 
     def allows(self, race: Race) -> bool:

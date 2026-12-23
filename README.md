@@ -33,7 +33,7 @@ El proyecto tiene dos partes separadas:
 {
   "width": 12,
   "height": 12,
-  "organisms": [{"id": 0, "row": 3, "col": 5, "race": "basic", "energy": 20}],
+  "organisms": [{"id": 0, "row": 3, "col": 5, "race": "basic", "energy": 5}],
   "food": [{"row": 1, "col": 1}],
   "turn": 1,
   "environment": {
@@ -51,7 +51,7 @@ El proyecto tiene dos partes separadas:
 
 - Solo son obligatorios `width`, `height` y `organisms` (con `id`, `row` y `col`).
 - Las filas y columnas empiezan en 0. El tablero va de 2 a 30 por lado.
-- Cada organismo lleva también sus contadores: `age`, `turns_without_food`, `meals`, `moves`, `disputes_won` y `disputes_lost`. Hay que devolverlos en la petición siguiente.
+- Cada organismo lleva también sus contadores: `age`, `turns_without_food`, `meals`, `moves`, `disputes_won`, `disputes_lost`, `robberies`, `times_robbed` y `kills`. Hay que devolverlos en la petición siguiente.
 - Si algo no es válido responde `400` con `{"error": "..."}`.
 
 `upgrades` son los niveles comprados de cada raza. En `environment`:
@@ -69,7 +69,8 @@ La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a
 | `intentions` | `choices` (celda elegida por cada uno), `conflicts` (celdas en disputa), `blocked` (sin salida) |
 | `conflicts` | `resolved`: `cell`, `winner` y `losers` de cada disputa |
 | `moves` | `moves`: `organism`, `from` y `to` |
-| `deaths` | `deaths`: `organism`, `cell`, `cause` (`heat`, `cold` o `deadly_cell`) y `temperature`. Solo aparece si muere alguien |
+| `deaths` | `deaths`: `organism`, `cell`, `cause` (`heat`, `cold`, `deadly_cell` o `hunger`) y `temperature`. Sale después de moverse, por el ambiente, y al final del turno, por hambre. Solo aparece si muere alguien |
+| `combat` | `attacks`: `attacker` (quien roba), `victim`, `from`, `to`, `duel` y `stolen`. `deaths`: como los de arriba, con `cause` `combat` y `killer`. `dropped`: celdas donde queda comida. Solo aparece si hay ataques |
 | `eating` | `meals`: `organism` y `cell` |
 
 `intentions` y `conflicts` se repiten mientras queden disputas. Las fases de una mecánica desactivada no aparecen.
@@ -88,7 +89,7 @@ La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a
 - **App instalable**: `frontend/manifest.webmanifest` y `frontend/icons/`. No funciona sin conexión, porque cada turno se calcula en el backend.
 - **Ambiente**: `backend/logic/environment.py`. Comida y temperatura.
 - **Tipos de celda**: `backend/logic/terrain.py`. Cada tipo dice si mata, qué habilidad pide para entrar y cómo modifica el combate. Su dibujo está en `TERRAIN_MARKS`, en `frontend/app.js`.
-- **Combate** (sin hacer): `backend/logic/combat.py` ya calcula las estadísticas de un organismo con los modificadores de su celda.
+- **Combate**: `backend/logic/combat.py`. Las reglas están explicadas al principio del archivo. El umbral de hambre y lo que se roba son estadísticas de la raza. Los `combat_modifiers` de una celda cambian la fuerza en los duelos.
 - **Tienda**: `backend/logic/shop.py`. Precios, mejoras y puntos por turno.
 
 ## Uso
@@ -130,7 +131,7 @@ Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. 
 │   │   ├── shop.py          # Puntos y mejoras
 │   │   ├── environment.py   # Comida y temperatura
 │   │   ├── terrain.py       # Tipos de celda
-│   │   ├── combat.py        # Preparado para el combate
+│   │   ├── combat.py        # Combate
 │   │   └── simulation.py    # Fases del turno
 │   ├── organism/
 │   │   ├── organism.py
