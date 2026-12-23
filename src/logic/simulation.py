@@ -1,7 +1,7 @@
 import random
-from typing import List, Tuple, Dict, Optional
+from typing import Callable, List, Tuple, Dict, Optional
 
-from src.cmd.cmd import ColorCmd, calculate_cmd_arrow, my_debug
+from src.cmd.cmd import ColorCmd, calculate_cmd_arrow, log, my_debug
 
 from .grid import Grid
 from ..organism.organism import Organism
@@ -14,7 +14,9 @@ class Simulation:
     and the turn-based update logic.
     """
 
-    def __init__(self, grid_: Grid = None) :
+    def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str], None]] = None) :
+        # Se llama al terminar cada fase del turno ("intentions", "conflicts", "moves")
+        self._on_phase = on_phase
         
         self._turn = 0
         self._n_total_intentions = 0
@@ -32,6 +34,10 @@ class Simulation:
         self._intended_cells_for_org = []
         
     # PRIVATE METHODS
+    
+    def _notify_phase(self, phase: str):
+        if self._on_phase:
+            self._on_phase(phase)
     
     def _get_org_in_grid(self, org_id: int):
         return self._grid.get_organism_by_id(org_id)
@@ -70,7 +76,7 @@ class Simulation:
     def calculate_intentions(self):
         orgs = self._grid.orgs
         # FASE 1----------------------
-        print("CALCULATION PHASE-[START]------------------------)")
+        log("CALCULATION PHASE-[START]------------------------)")
         my_debug(f"ORGANISMS to calculate {orgs}")
         
         # Comprobación rapida de que la lista de orgnaismos existe o que hay almenos 1
@@ -97,9 +103,11 @@ class Simulation:
     
     def calculate_intentions_2(self, orgs: List[Organism]):
         # FASE 1----------------------
-        print("CALCULATION PHASE-[START]------------------------)")
+        log("CALCULATION PHASE-[START]------------------------)")
         my_debug(f"ORGANISMS to calculate {orgs}")
         cells_to_intent = []
+        # Cada ronda solo mira las elecciones de los organismos que recibe
+        self._chosen_moves.clear()
         # Comprobación rapida de que la lista de orgnaismos existe o que hay almenos 1
         if not orgs is None or orgs.lenght > 0:
             for o in orgs:
@@ -148,25 +156,28 @@ class Simulation:
         #Si solo hay uno es que nadie más ha escogido la celda y lo marcamos como listo para moverse
         # Celda de destino será -> RESOLVED
         # Celda de origen será -> MOVING_OUT
-        self._comfirmed_moves = {pos: org_ids[0] for pos, org_ids in orgs_for_cell.items() if len(org_ids) == 1}  
+        new_comfirmed_moves = {pos: org_ids[0] for pos, org_ids in orgs_for_cell.items() if len(org_ids) == 1}
         
-        self.validate_comfirmed_cells_2()    
+        self.validate_comfirmed_cells_2(new_comfirmed_moves)
         
-        print(f"·INTENTIONS =   (white arrows) {cells_to_intent}")
-        print(f"{ColorCmd.CYAN}·CHOSEN_MOVES = (cyan arrows) {self._chosen_moves}{ColorCmd.RESET}")
-        print(f"{ColorCmd.RED}·CONFLICTS =    (red crosses) {self._conflicts}{ColorCmd.RESET}")
+        # Se acumulan con los ya confirmados en rondas anteriores del mismo turno
+        self._comfirmed_moves.update(new_comfirmed_moves)
+        
+        log(f"·INTENTIONS =   (white arrows) {cells_to_intent}")
+        log(f"{ColorCmd.CYAN}·CHOSEN_MOVES = (cyan arrows) {self._chosen_moves}{ColorCmd.RESET}")
+        log(f"{ColorCmd.RED}·CONFLICTS =    (red crosses) {self._conflicts}{ColorCmd.RESET}")
         self.pritn_grid_state()  
-        print("CALCULATION-PHASE-[END]------------------------)\n")
+        log("CALCULATION-PHASE-[END]------------------------)\n")
         
-    def validate_comfirmed_cells_2(self):
+    def validate_comfirmed_cells_2(self, comfirmed_moves: Dict[Tuple[int, int], int]):
         
-        print("VALIDATION PHASE-[START]------------------------)")
-        print("Validating chosen cells...")
-        my_debug(f"{ColorCmd.GREEN}CHOSEN = (cyan arrows) {ColorCmd.WHITE} {self._comfirmed_moves}")
+        log("VALIDATION PHASE-[START]------------------------)")
+        log("Validating chosen cells...")
+        my_debug(f"{ColorCmd.GREEN}CHOSEN = (cyan arrows) {ColorCmd.WHITE} {comfirmed_moves}")
         my_debug(f"Passing {ColorCmd.CYAN}CHOSEN{ColorCmd.RESET} ->{ColorCmd.GREEN}RESOLVED{ColorCmd.WHITE}")
         
         #VALIDAMOS LOS comfirmed moved que era los chosen moves con un solo org id
-        for pos, org_id in self._comfirmed_moves.items():
+        for pos, org_id in comfirmed_moves.items():
             
             org_ready = self._get_org_in_grid(org_id)
             cell_of_org = self._grid.get_cell(org_ready.position) 
@@ -177,7 +188,7 @@ class Simulation:
             
             apply_state_transition(cell_to_move, CellState.RESOLVED, org_pos=org_ready.position) #CHOSEN-> RESOLVED
         
-        print("VALIDATION PHASE-[END]------------------------)\n")
+        log("VALIDATION PHASE-[END]------------------------)\n")
     
     def resolve_conflicts_2(self):
         
@@ -188,7 +199,7 @@ class Simulation:
             
         for conflict_pos, list_orgs_id_in_conflict in self._conflicts.copy().items():
             i += 1
-            print(f"{ColorCmd.RED}CONFLICT_{i}_={conflict_pos}{ColorCmd.RESET} ORGS={list_orgs_id_in_conflict}")
+            log(f"{ColorCmd.RED}CONFLICT_{i}_={conflict_pos}{ColorCmd.RESET} ORGS={list_orgs_id_in_conflict}")
             
             #IMPORTANTE SE ESCOGEEEEEE 1 ganador===============================================
             winner_org_id = random.choice(list_orgs_id_in_conflict)  
@@ -197,7 +208,7 @@ class Simulation:
             list_orgs_id_in_conflict.remove(winner_org_id)
             
             #Añadimos a COMFIRMED EL GANADOR DEL CONFLICTO
-            self._comfirmed_moves[conflict_pos] = [winner_org_id]
+            self._comfirmed_moves[conflict_pos] = winner_org_id
             
             # CELL GANADORA
             org_winner = self._get_org_in_grid(winner_org_id)
@@ -221,27 +232,26 @@ class Simulation:
             # Por ultimo eliminamos del diccionario de conflictos el conflicto resuelto en la iteracion
             del self._conflicts[conflict_pos]
             
-            print(f"\t{ColorCmd.GREEN}·WINNER=[{winner_org_id}]{ColorCmd.RESET}")
-            print(f"{ColorCmd.BLUE}·LOOSERS={list_orgs_id_in_conflict}{ColorCmd.RESET}")
-            print(f"{ColorCmd.RED}CONFLICTS-PHASE IN TURN:{self._turn}-[END]------------------------){ColorCmd.RESET}\n")
-            
-            # Vemos la cuadricula con la primera ronda de conflictos resulta pero los perdedores peuden generar mas conflictos
-            self._grid.print_state()
-            
-            print("LIST_ORG_LOOSERS_ROUND", list_orgs_loosers)
-            print("Calculating now moves for LOOSERS")
-            
-            # IMPORTANT: reset per-turn state before a new sub-round
-            self._chosen_moves.clear()
-            self._comfirmed_moves.clear()
-            self.calculate_intentions_2(list_orgs_loosers)
+            log(f"\t{ColorCmd.GREEN}·WINNER=[{winner_org_id}]{ColorCmd.RESET}")
+            log(f"{ColorCmd.BLUE}·LOOSERS={list_orgs_id_in_conflict}{ColorCmd.RESET}")
+            log(f"{ColorCmd.RED}CONFLICTS-PHASE IN TURN:{self._turn}-[END]------------------------){ColorCmd.RESET}\n")
+        
+        # Los perdedores se recalculan cuando TODOS los conflictos de la ronda estan resueltos,
+        # porque sus nuevos movimientos pueden generar mas conflictos
+        self.pritn_grid_state()
+        self._notify_phase("conflicts")
+        
+        log("LIST_ORG_LOOSERS_ROUND", list_orgs_loosers)
+        log("Calculating now moves for LOOSERS")
+        self.calculate_intentions_2(list_orgs_loosers)
+        self._notify_phase("intentions")
             
     def apply_moves_2(self):
-        print("Hay que aplicar acciones ", self._comfirmed_moves)
+        log("Hay que aplicar acciones ", self._comfirmed_moves)
 
         if self._comfirmed_moves:        
-            print("FASE 3-APLICANDO CAMBIOS")
-            print(self._comfirmed_moves)
+            log("FASE 3-APLICANDO CAMBIOS")
+            log(self._comfirmed_moves)
             #Aplicamos los movimientos aqui
             for pos, list_org in self._comfirmed_moves.items():
                              
@@ -255,10 +265,10 @@ class Simulation:
                 
                 self.pritn_grid_state()  
                 
-            print("FASE 4-APLICANDO CAMBIOS-[END]\n")
+            log("FASE 4-APLICANDO CAMBIOS-[END]\n")
             
         else:
-            print("NOTHING TO CHANGE")
+            log("NOTHING TO CHANGE")
             
     def pass_turn(self):
         self._turn += 1
@@ -269,13 +279,16 @@ class Simulation:
         
         self._turn += 1
         
+        self._comfirmed_moves.clear()
         self.calculate_intentions_2(self._grid._organisms)  
+        self._notify_phase("intentions")
         
         while self._conflicts:   
-            print(f"{ColorCmd.RED}CONFLICTS-PHASE IN TURN:{self._turn}-[START]------------------------){ColorCmd.RESET}")   
+            log(f"{ColorCmd.RED}CONFLICTS-PHASE IN TURN:{self._turn}-[START]------------------------){ColorCmd.RESET}")   
             self.resolve_conflicts_2()
         
         self.apply_moves_2()
+        self._notify_phase("moves")
     
     
     def random_cell_chose(pos_list: List[Tuple]):

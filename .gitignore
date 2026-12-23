@@ -5,3 +5,7 @@ life2-back/
 /life2-back/*/*
 .pycache
 life2-back/*/*/*/*/*
+__pycache__/
+*.pyc
+.vercel/
+.env*

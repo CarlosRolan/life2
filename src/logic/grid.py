@@ -1,8 +1,7 @@
 import random
 from typing import List, Optional, Tuple
-import numpy as np
 
-from src.cmd.cmd import ColorCmd, my_debug
+from src.cmd.cmd import ColorCmd, log, my_debug
 from src.organism.organism import Organism
 from .gridcell import CellState, GridCell
 
@@ -89,7 +88,7 @@ class Grid:
         Returns a string representation of the grid as a 2D map,
         using the current state of each GridCell (e.g., '.' for free, 'O' for occupied).
         """
-        print(self.cmd_state)
+        log(self.cmd_state)
 
     def get_organism_by_id(self, org_id: int) -> Optional[Organism]:
         """
@@ -130,6 +129,7 @@ class Grid:
         Returns a list of all 8 adjacent positions (including diagonals)
         that are within bounds of the grid.
         """
+        # position es (fila, columna): la fila se limita con height y la columna con width
         x, y = position
         directions = [
             (-1, -1), (0, -1), (1, -1),
@@ -140,7 +140,7 @@ class Grid:
         adjacent_positions = [
             (x + dx, y + dy)
             for dx, dy in directions
-            if 0 <= x + dx < self._width and 0 <= y + dy < self._height
+            if 0 <= x + dx < self._height and 0 <= y + dy < self._width
         ]
         return adjacent_positions
     
@@ -162,8 +162,8 @@ class Grid:
             cell = self.get_cell(org.position)
             if cell.is_free:
                 cell.place_org(organism=org)
-        print("FASE 0-Se colocan los organismos")
-        print(self._organisms)
+        log("FASE 0-Se colocan los organismos")
+        log(self._organisms)
         self.print_state()
-        print("FASE-0-END")
+        log("FASE-0-END")
         

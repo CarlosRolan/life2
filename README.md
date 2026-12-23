@@ -12,6 +12,29 @@ Es un recordatorio para ti dentro de unos meses, para abrir el proyecto y contin
 
 ---
 
+# 🌐 0. Versión web y despliegue en Vercel
+
+- `app.py`: API Flask. `POST /api/turn` recibe el tablero y devuelve las fases del turno y las posiciones nuevas. No guarda estado.
+- `public/`: la página web (HTML, CSS y JavaScript, sin compilación).
+- `vercel.json` y `.python-version`: configuración del despliegue.
+
+Ejecutar en local (abre http://localhost:5000):
+
+```bash
+pip install -r requirements.txt
+python app.py
+```
+
+Pasar los tests:
+
+```bash
+python -m unittest
+```
+
+Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. No hay variables de entorno que configurar.
+
+---
+
 # 📁 1. Estructura del Proyecto
 
 ```

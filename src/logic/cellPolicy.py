@@ -2,7 +2,7 @@
 from enum import Enum
 from typing import Dict, Callable, Any, Optional, Tuple
 
-from src.cmd.cmd import DEFAULT_CELL_SYMBOL, my_debug
+from src.cmd.cmd import DEFAULT_CELL_SYMBOL, log, my_debug
 from .gridcell import CellState, GridCell
 
 """    
@@ -148,7 +148,7 @@ def on_FREE_TO_INTENDED(cell: GridCell, old: CellState, candidate: CellState, co
     _set_arrow_from_origin(cell, pos)
     
 def ON_WINNER_TO_NOT_FREE(cell: GridCell, old: CellState, candidate: CellState, computed: CellState, pos: Tuple[int, int]):
-    print("Se cambia de winner a free ahora",cell)
+    log("Se cambia de winner a free ahora",cell)
     
 TRANSITION_HANDLERS.update({
     # --- FREE ---

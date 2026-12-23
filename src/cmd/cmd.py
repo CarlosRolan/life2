@@ -4,6 +4,17 @@ import os
 
 debugging = False
 
+# La API web lo pone a False para no llenar los logs del servidor con la cuadricula
+console_output = True
+
+def set_console_output(enabled: bool):
+    global console_output
+    console_output = enabled
+
+def log(*args):
+    if console_output:
+        print(*args)
+
 #Los metodos de printear de la clase grid deberiar ir aqui, no el archivo grid.py y que este archivos sea el que tenga un metodo que llame a print con el cmd_state
 
 DEFAULT_CELL_SYMBOL = "•"
