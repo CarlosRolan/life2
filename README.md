@@ -90,7 +90,7 @@ La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a
 - **Ambiente**: `backend/logic/environment.py`. Comida y temperatura.
 - **Tipos de celda**: `backend/logic/terrain.py`. Cada tipo dice si mata, qué habilidad pide para entrar y cómo modifica el combate. Su dibujo está en `TERRAIN_MARKS`, en `frontend/app.js`.
 - **Reglas de cada raza**: `backend/organism/behaviors.py`. Cómo se mueve, cuándo ataca, a quién y si deja comida al morir en combate. Para una regla nueva, escribe su función y su `Behavior` ahí y asígnaselo a la raza en `race.py`. La pestaña Razas lo muestra sola.
-- **Combate**: `backend/logic/combat.py`. Los duelos y los robos, iguales para todas las razas. El umbral de hambre y lo que se roba son estadísticas de la raza. Los `combat_modifiers` de una celda cambian la fuerza en los duelos.
+- **Combate**: `backend/logic/combat.py`. Los duelos y los robos, iguales para todas las razas. Lo que se roba es una estadística de la raza. Los `combat_modifiers` de una celda cambian la fuerza en los duelos.
 - **Animaciones del tablero gráfico**: `frontend/graphic.js`. `update` decide cuándo pasa cada cosa dentro del turno y `DEATHS` cómo se ve cada muerte.
 - **Tienda**: `backend/logic/shop.py`. Precios, mejoras y puntos por turno.
 

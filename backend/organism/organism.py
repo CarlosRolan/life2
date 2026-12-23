@@ -61,7 +61,7 @@ class Organism:
 
     @property
     def is_hungry(self) -> bool:
-        return self.energy <= self.race.total("hunger_threshold")
+        return self.energy < self.race.total("max_energy")
 
     def _change_energy(self, amount: float) -> None:
         energy = min(self.race.total("max_energy"), max(0, self.energy + amount))

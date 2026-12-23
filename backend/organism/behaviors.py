@@ -31,7 +31,7 @@ RANDOM_STEP = Behavior(
 
 WHEN_HUNGRY = Behavior(
     "Solo con hambre",
-    "Ataca una vez por turno si su energía ha bajado hasta su límite de hambre.",
+    "Ataca una vez por turno en cuanto tiene menos energía que su máximo.",
     lambda organism: organism.is_hungry,
 )
 

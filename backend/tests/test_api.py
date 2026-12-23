@@ -137,14 +137,15 @@ class TurnTest(unittest.TestCase):
 
     def test_hungry_organism_always_robs_a_neighbour_that_does_not_attack_it(self):
         for _ in range(20):
-            data, attacks, energies = self.fight([2, 5])
-            self.assertEqual(energies, {0: 3, 1: 4})
+            data, attacks, energies = self.fight([2, MAX_ENERGY])
+            self.assertEqual(energies, {0: 3, 1: MAX_ENERGY - 1})
             self.assertEqual([(a["attacker"], a["victim"], a["duel"]) for a in attacks], [(0, 1, False)])
         self.assertEqual([o["robberies"] for o in data["organisms"]], [1, 0])
         self.assertEqual([o["times_robbed"] for o in data["organisms"]], [0, 1])
 
     def test_only_hungry_neighbours_fight(self):
-        self.assertEqual(self.fight([3, 3])[1], [])
+        self.assertEqual(self.fight([MAX_ENERGY, MAX_ENERGY])[1], [])
+        self.assertEqual(len(self.fight([MAX_ENERGY - 1, MAX_ENERGY])[1]), 1)
         self.assertEqual(self.fight([1, 1], rules={"combat": False})[1], [])
         apart = [{"id": 0, "row": 0, "col": 0, "energy": 1}, {"id": 1, "row": 0, "col": 2, "energy": 1}]
         self.assertNotIn("combat", [f["phase"] for f in self.play(organisms=apart, rules={"movement": False})["frames"]])
@@ -191,11 +192,11 @@ class TurnTest(unittest.TestCase):
     def test_each_organism_attacks_once_and_energy_is_only_moved(self):
         random.seed(5)
         for _ in range(200):
-            energies = [random.randint(1, 5) for _ in range(5)]
+            energies = [random.choice((1, 2, 3, MAX_ENERGY)) for _ in range(5)]
             data, attacks, after = self.fight(energies)
             attackers = [a["attacker"] for a in attacks] + [a["victim"] for a in attacks if a["duel"]]
             self.assertEqual(len(attackers), len(set(attackers)))
-            self.assertTrue(all(energies[i] <= 2 for i in attackers))
+            self.assertTrue(all(energies[i] < MAX_ENERGY for i in attackers))
             self.assertEqual(sum(after.values()), sum(energies))
             self.assertEqual(len(data["food"]), 5 - len(after))
 
