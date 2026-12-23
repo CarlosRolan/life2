@@ -17,7 +17,7 @@ class Simulation:
 
     def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str, dict], None]] = None, rules: Optional[Dict[str, bool]] = None) :
         self._rules = {**DEFAULT_RULES, **(rules or {})}
-        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "eating")
+        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "deaths", "eating")
         # con el nombre de la fase y un dict que explica lo que ha pasado en ella
         self._on_phase = on_phase
         
@@ -59,12 +59,14 @@ class Simulation:
     def _get_org_in_grid(self, org_id: int):
         return self._grid.get_organism_by_id(org_id)
     
-    def _get_avaliable_cells(self, origin) -> List[GridCell]:
-        list_surr_cells: List[GridCell] = self._grid._get_surrounding_cells(origin)
+    def _get_avaliable_cells(self, org: Organism) -> List[GridCell]:
+        list_surr_cells: List[GridCell] = self._grid._get_surrounding_cells(org.position)
 
         list_avaliable_cells = []
 
         for cell in list_surr_cells:
+            if self._rules["barriers"] and not cell.terrain.allows(org.race):
+                continue
             if cell.can_be_intended: 
                 list_avaliable_cells.append(cell)
             else:
@@ -100,7 +102,7 @@ class Simulation:
         if not orgs is None or orgs.lenght > 0:
             for o in orgs:
                 org_pos = o.position
-                intended_cells_for_org = self._get_avaliable_cells(org_pos)
+                intended_cells_for_org = self._get_avaliable_cells(o)
                 
                  # MARKING CELL AS INTEDED = WHITE ARROW FROM ORG 
                 for cell in intended_cells_for_org:
@@ -129,7 +131,7 @@ class Simulation:
         if not orgs is None or orgs.lenght > 0:
             for o in orgs:
                 org_pos = o.position
-                cells_to_intent = self._get_avaliable_cells(org_pos)
+                cells_to_intent = self._get_avaliable_cells(o)
                 
                 # MARKING CELL AS INTEDED = WHITE ARROW FROM ORG 
                 for cell in cells_to_intent:
@@ -306,6 +308,9 @@ class Simulation:
             self._notify_phase("food", {"spawned": [cell.position for cell in self._grid.spawn_food()]})
         if self._rules["movement"]:
             self._move_phases()
+        deaths = self._die()
+        if deaths:
+            self._notify_phase("deaths", {"deaths": deaths})
         if self._rules["eating"]:
             food_on_board = any(cell.has_food for cell in self._grid.cells.values())
             meals = self._eat()
@@ -333,6 +338,32 @@ class Simulation:
             if self._rules["energy"]:
                 org.spend_move_energy()
         self._notify_phase("moves", {"moves": moves})
+    
+    def _death_cause(self, org: Organism, cell: GridCell) -> Optional[str]:
+        """Por qué muere un organismo en una celda, o None si sobrevive."""
+        if self._rules["deadly_cells"] and cell.terrain.deadly:
+            return "deadly_cell"
+        if self._rules["temperature"]:
+            if cell.temperature < org.race.total("min_temperature"):
+                return "cold"
+            if cell.temperature > org.race.total("max_temperature"):
+                return "heat"
+        return None
+    
+    def _die(self) -> List[dict]:
+        deaths = []
+        for org in list(self._grid.orgs):
+            cell = self._grid.get_cell(org.position)
+            cause = self._death_cause(org, cell)
+            if cause:
+                self._grid.remove_organism(org)
+                deaths.append({
+                    "organism": org.id,
+                    "cell": cell.position,
+                    "cause": cause,
+                    "temperature": round(cell.temperature, 1),
+                })
+        return deaths
     
     def _eat(self) -> List[dict]:
         meals = []

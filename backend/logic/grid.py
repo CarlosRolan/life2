@@ -18,18 +18,19 @@ class Grid:
     _DEFAULT_ORGS_DIAGONAL = [Organism(i, (i,i)) for i in range(_SCALE)]
     _DEFAULT_TRIPLE = [Organism(0, (0,0)),Organism(1, (1,0)), Organism(2, (0,1))]
     
-    def __init__(self, width_: int = None, height_: int = None, organisms_: List[Organism]= None) -> None:
+    def __init__(self, width_: int = None, height_: int = None, organisms_: List[Organism]= None, empty: bool = False) -> None:
         """
         Initializes a new grid of given dimensions, filling it with empty cells.
 
         Args:
             width (int): Number of columns in the grid.
             height (int): Number of rows in the grid.
+            empty (bool): Leave the grid without organisms.
         """
             
         self._height = height_ if height_ else self._DEFAULT_HEIGHT
         self._width = width_ if width_ else self._DEFAULT_WIDTH
-        self._organisms = organisms_ if organisms_ else self._DEFAULT_ORGS_DIAGONAL
+        self._organisms = [] if empty else list(organisms_ or self._DEFAULT_ORGS_DIAGONAL)
         self._organisms_by_id = {org.id: org for org in self._organisms}
         
         # Probabilidad de que una celda sin comida genere una en cada turno
@@ -127,6 +128,11 @@ class Grid:
             
             return None
         
+    def remove_organism(self, organism: Organism) -> None:
+        self.get_cell(organism.position).empty()
+        self._organisms.remove(organism)
+        del self._organisms_by_id[organism.id]
+
     def spawn_food(self) -> List[GridCell]:
         """Genera comida en las celdas que no tienen y devuelve las que la han generado."""
         spawned = []

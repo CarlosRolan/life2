@@ -3,8 +3,10 @@ import unittest
 from dataclasses import replace
 
 from app import app
+from backend.logic.combat import combat_stat
 from backend.logic.grid import Grid
 from backend.logic.simulation import Simulation
+from backend.logic.terrain import NORMAL
 from backend.organism.organism import Organism
 from backend.organism.race import BASIC, Modifier, Stat
 
@@ -78,20 +80,20 @@ class TurnTest(unittest.TestCase):
                 self.assertEqual((move["to"]["row"], move["to"]["col"]), after[move["organism"]])
 
     def play(self, **changes):
-        body = {"width": 5, "height": 4, "organisms": [{"id": 0, "row": 1, "col": 1}], "food_probability": 0, **changes}
+        body = {"width": 5, "height": 4, "organisms": [{"id": 0, "row": 1, "col": 1}], **changes}
+        body["environment"] = {"food_probability": 0, "variation": 0, **changes.get("environment", {})}
         body["rules"] = {"food_spawn": True, "energy": True, **changes.get("rules", {})}
         response = self.client.post("/api/turn", json=body)
         self.assertEqual(response.status_code, 200, response.get_json())
         return response.get_json()
 
     def test_food_uses_board_and_cell_probabilities(self):
-        overrides = [{"row": 2, "col": 3, "probability": 1}, {"row": 0, "col": 0, "probability": 1}]
-        data = self.play(cell_food_probabilities=overrides, rules={"movement": False})
+        overrides = [{"row": 2, "col": 3, "food_probability": 1}, {"row": 0, "col": 0, "food_probability": 1}]
+        data = self.play(environment={"cells": overrides}, rules={"movement": False})
         self.assertEqual(data["food"], [{"row": 0, "col": 0}, {"row": 2, "col": 3}])
 
         everywhere = self.play(
-            food_probability=1,
-            cell_food_probabilities=[{"row": 0, "col": 0, "probability": 0}],
+            environment={"food_probability": 1, "cells": [{"row": 0, "col": 0, "food_probability": 0}]},
             rules={"movement": False, "eating": False},
         )
         self.assertEqual(len(everywhere["food"]), 19)
@@ -114,7 +116,7 @@ class TurnTest(unittest.TestCase):
 
     def test_rules_can_be_turned_off(self):
         off = {"movement": False, "dispute_strength": False, "food_spawn": False, "eating": False, "energy": False}
-        data = self.play(rules=off, food_probability=1, food=[{"row": 1, "col": 1}])
+        data = self.play(rules=off, environment={"food_probability": 1}, food=[{"row": 1, "col": 1}])
         self.assertEqual(data["frames"], [])
         self.assertEqual(data["food"], [{"row": 1, "col": 1}])
         org = data["organisms"][0]
@@ -133,7 +135,8 @@ class TurnTest(unittest.TestCase):
             self.assertTrue(low < wins < high, wins)
 
     def test_food_is_off_by_default(self):
-        body = {"width": 5, "height": 5, "organisms": [{"id": 0, "row": 1, "col": 1}], "food_probability": 1}
+        body = {"width": 5, "height": 5, "organisms": [{"id": 0, "row": 1, "col": 1}],
+                "environment": {"food_probability": 1}}
         data = self.client.post("/api/turn", json=body).get_json()
         self.assertEqual(data["food"], [])
         self.assertEqual([f["phase"] for f in data["frames"]], ["intentions", "moves"])
@@ -161,6 +164,56 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(upgraded["organisms"][0]["energy"], 25)
         self.assertEqual(upgraded["points_earned"], 1)
 
+    def deaths(self, data):
+        return [death for frame in data["frames"] for death in frame["events"].get("deaths", [])]
+
+    def test_temperature_kills_outside_what_the_race_resists(self):
+        still = {"movement": False}
+        for temperature, cause in ((41, "heat"), (-1, "cold"), (40, None), (0, None)):
+            data = self.play(environment={"temperature": temperature}, rules=still)
+            self.assertEqual([d["cause"] for d in self.deaths(data)], [cause] if cause else [])
+            self.assertEqual(len(data["organisms"]), 0 if cause else 1)
+
+        hot = {"temperature": 45}
+        self.assertEqual(len(self.play(environment=hot, rules={**still, "temperature": False})["organisms"]), 1)
+        resistant = self.play(environment=hot, rules=still, upgrades={"basic": {"heat": 1}})
+        self.assertEqual(len(resistant["organisms"]), 1)
+
+    def test_one_hot_or_deadly_cell_kills_only_there(self):
+        organisms = [{"id": 0, "row": 1, "col": 1}, {"id": 1, "row": 3, "col": 3}]
+        for change, cause in (({"temperature": 90}, "heat"), ({"terrain": "deadly"}, "deadly_cell")):
+            environment = {"cells": [{"row": 1, "col": 1, **change}]}
+            data = self.play(organisms=organisms, environment=environment, rules={"movement": False})
+            self.assertEqual([(d["organism"], d["cause"]) for d in self.deaths(data)], [(0, cause)])
+            self.assertEqual([o["id"] for o in data["organisms"]], [1])
+
+    def test_barriers_need_an_ability(self):
+        around = [{"row": r, "col": c, "terrain": "barrier"} for r in range(3) for c in range(3) if (r, c) != (1, 1)]
+        environment = {"cells": around}
+        self.assertEqual(self.play(environment=environment)["organisms"][0]["moves"], 0)
+        able = self.play(environment=environment, upgrades={"basic": {"climbing": 1}})
+        self.assertEqual(able["organisms"][0]["moves"], 1)
+        self.assertEqual(self.play(environment=environment, rules={"barriers": False})["organisms"][0]["moves"], 1)
+
+    def test_temperature_varies_between_cells_and_oscillates(self):
+        environment = {"temperature": 10, "variation": 4, "seed": 7, "oscillation": {"target": 30, "turns": 5}}
+        means = []
+        for turn in (0, 5, 8, 10):
+            body = {"width": 12, "height": 9, "turn": turn, "environment": environment}
+            values = self.client.post("/api/environment", json=body).get_json()["temperatures"]
+            self.assertEqual(len(values), 108)
+            mean = sum(values) / len(values)
+            means.append(round(mean))
+            self.assertAlmostEqual(sum(abs(v - mean) for v in values) / len(values), 4, delta=0.1)
+        self.assertEqual(means, [10, 30, 18, 10])
+
+    def test_cells_are_ready_to_modify_combat_stats(self):
+        cell = Grid(3, 3, empty=True).get_cell((0, 0))
+        cell.terrain = replace(NORMAL, combat_modifiers={"dispute_strength": (Modifier("Altura", 2),)})
+        organism = Organism(0, (0, 0))
+        self.assertEqual(combat_stat(organism, cell, "dispute_strength").total, 3)
+        self.assertEqual(combat_stat(organism, cell, "max_energy").total, 20)
+
     def test_config_explains_every_stat(self):
         config = self.client.get("/api/config").get_json()
         stats = {stat["id"]: stat for stat in config["races"][0]["stats"]}
@@ -179,7 +232,11 @@ class TurnTest(unittest.TestCase):
             {"width": 5, "height": 5, "organisms": [{**org, "race": "zebra"}]},
             {"width": 5, "height": 5, "organisms": [{**org, "energy": 999}]},
             {"width": 5, "height": 5, "organisms": [org], "rules": {"combat": True}},
-            {"width": 5, "height": 5, "organisms": [org], "food_probability": 2},
+            {"width": 5, "height": 5, "organisms": [org], "environment": {"food_probability": 2}},
+            {"width": 5, "height": 5, "organisms": [org], "environment": {"temperature": "x"}},
+            {"width": 5, "height": 5, "organisms": [org], "environment": {"oscillation": {"target": 5, "turns": 0}}},
+            {"width": 5, "height": 5, "organisms": [org],
+             "environment": {"cells": [{"row": 0, "col": 0, "terrain": "lava"}]}},
             {"width": 5, "height": 5, "organisms": [org], "food": [{"row": 9, "col": 0}]},
             {"width": 5, "height": 5, "organisms": [org], "food": "x"},
             {"width": 5, "height": 5, "organisms": [org], "upgrades": {"basic": {"strength": 6}}},

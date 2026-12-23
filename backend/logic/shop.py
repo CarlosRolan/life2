@@ -1,6 +1,6 @@
 """Tienda: puntos y mejoras que se pueden comprar para una raza."""
 from dataclasses import dataclass, replace
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 from backend.organism.race import Modifier, Race
 
@@ -12,32 +12,41 @@ POINTS_PER_TURN = 1
 class Upgrade:
     id: str
     name: str
-    stat: str
-    amount: int  # lo que suma cada nivel
     costs: Tuple[int, ...]  # precio de cada nivel; al acabarse, está al máximo
+    # Una mejora sube una estadística o da una habilidad
+    stat: Optional[str] = None
+    amount: int = 0  # lo que suma cada nivel
+    ability: Optional[str] = None
 
 
 UPGRADES = {
     upgrade.id: upgrade
     for upgrade in (
-        Upgrade("strength", "Más fuerza", "dispute_strength", 1, (5, 10, 15, 20, 25)),
-        Upgrade("reserves", "Más reservas", "max_energy", 5, (3, 6, 9, 12, 15)),
-        Upgrade("digestion", "Mejor digestión", "food_energy", 1, (4, 8, 12, 16, 20)),
+        Upgrade("strength", "Más fuerza", (5, 10, 15, 20, 25), "dispute_strength", 1),
+        Upgrade("reserves", "Más reservas", (3, 6, 9, 12, 15), "max_energy", 5),
+        Upgrade("digestion", "Mejor digestión", (4, 8, 12, 16, 20), "food_energy", 1),
+        Upgrade("cold", "Resistencia al frío", (4, 8, 12, 16, 20), "min_temperature", -5),
+        Upgrade("heat", "Resistencia al calor", (4, 8, 12, 16, 20), "max_temperature", 5),
+        Upgrade("climbing", "Todoterreno", (15,), ability="cross_barriers"),
     )
 }
 
 
 def apply_upgrades(race: Race, levels: Dict[str, int]) -> Race:
-    """Devuelve la raza con una mejora en la estadística por cada compra."""
+    """Devuelve la raza con las estadísticas y habilidades que dan sus compras."""
     stats = dict(race.stats)
+    abilities = set(race.abilities)
     for upgrade_id, level in levels.items():
         if level == 0:
             continue
         upgrade = UPGRADES[upgrade_id]
+        if upgrade.ability:
+            abilities.add(upgrade.ability)
+            continue
         stat = stats[upgrade.stat]
         modifier = Modifier(f"{upgrade.name} (nivel {level})", upgrade.amount * level)
         stats[upgrade.stat] = replace(stat, modifiers=stat.modifiers + (modifier,))
-    return replace(race, stats=stats)
+    return replace(race, stats=stats, abilities=frozenset(abilities))
 
 
 def buy(points: int, levels: Dict[str, int], upgrade_id: str) -> Tuple[int, Dict[str, int]]:

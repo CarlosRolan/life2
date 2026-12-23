@@ -6,17 +6,22 @@ serverless, donde la memoria no se conserva entre peticiones.
 """
 from flask import Blueprint, jsonify, request
 
+from backend.logic.environment import Environment, Oscillation
 from backend.logic.grid import Grid
 from backend.logic.gridcell import CellState
-from backend.logic.rules import DEFAULT_FOOD_PROBABILITY, DEFAULT_RULES, RULES
+from backend.logic.rules import DEFAULT_RULES, RULES
 from backend.logic.shop import POINTS_PER_TURN, STARTING_POINTS, UPGRADES, apply_upgrades, buy
 from backend.logic.simulation import Simulation
+from backend.logic.terrain import TERRAINS
 from backend.organism.organism import Organism
-from backend.organism.race import RACES, STATS
+from backend.organism.race import ABILITIES, RACES, STATS
 
 MIN_SIZE = 2
 MAX_SIZE = 30
 MAX_COUNTER = 10**9
+MIN_TEMPERATURE, MAX_TEMPERATURE = -100, 200
+MAX_VARIATION = 50
+MAX_OSCILLATION_TURNS = 1000
 # Contadores de cada organismo que el cliente guarda entre turnos
 COUNTERS = ("age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost")
 
@@ -30,9 +35,19 @@ def _require_int(value, name, low, high):
     return value
 
 
-def _require_probability(value, name):
-    if type(value) not in (int, float) or not 0 <= value <= 1:
-        raise ValueError(f"'{name}' debe ser un número entre 0 y 1")
+def _require_number(value, name, low, high):
+    if type(value) not in (int, float) or not low <= value <= high:
+        raise ValueError(f"'{name}' debe ser un número entre {low} y {high}")
+    return value
+
+
+def _require_temperature(value, name):
+    return _require_number(value, name, MIN_TEMPERATURE, MAX_TEMPERATURE)
+
+
+def _require_object(value, name):
+    if not isinstance(value, dict):
+        raise ValueError(f"'{name}' debe ser un objeto")
     return value
 
 
@@ -97,13 +112,55 @@ def _parse_rules(raw):
     return {**DEFAULT_RULES, **raw}
 
 
-def _parse_turn(data):
-    """Devuelve el tablero y las mecánicas activas que describe la petición."""
+def _parse_size(data):
     if not isinstance(data, dict):
         raise ValueError("El cuerpo debe ser un objeto JSON")
-    width = _require_int(data.get("width"), "width", MIN_SIZE, MAX_SIZE)
-    height = _require_int(data.get("height"), "height", MIN_SIZE, MAX_SIZE)
+    return (
+        _require_int(data.get("width"), "width", MIN_SIZE, MAX_SIZE),
+        _require_int(data.get("height"), "height", MIN_SIZE, MAX_SIZE),
+    )
 
+
+def _parse_environment(raw):
+    default = Environment()
+    oscillation = raw.get("oscillation")
+    if oscillation is not None:
+        _require_object(oscillation, "oscillation")
+        oscillation = Oscillation(
+            _require_temperature(oscillation.get("target"), "target"),
+            _require_int(oscillation.get("turns"), "turns", 1, MAX_OSCILLATION_TURNS),
+        )
+    return Environment(
+        food_probability=_require_number(
+            raw.get("food_probability", default.food_probability), "food_probability", 0, 1
+        ),
+        temperature=_require_temperature(raw.get("temperature", default.temperature), "temperature"),
+        variation=_require_number(raw.get("variation", default.variation), "variation", 0, MAX_VARIATION),
+        oscillation=oscillation,
+        seed=_require_int(raw.get("seed", 0), "seed", 0, MAX_COUNTER),
+    )
+
+
+def _apply_environment(grid, data):
+    """Pone en el tablero el ambiente de la petición, con las celdas que tienen valores propios."""
+    raw = _require_object(data.get("environment", {}), "environment")
+    environment = _parse_environment(raw)
+    for item in _require_list(raw, "cells"):
+        cell = grid.get_cell(_parse_position(item, grid.width, grid.height))
+        if "food_probability" in item:
+            cell.food_probability = _require_number(item["food_probability"], "food_probability", 0, 1)
+        if "temperature" in item:
+            cell.fixed_temperature = _require_temperature(item["temperature"], "temperature")
+        if "terrain" in item:
+            if not isinstance(item["terrain"], str) or item["terrain"] not in TERRAINS:
+                raise ValueError("Tipo de celda desconocido")
+            cell.terrain = TERRAINS[item["terrain"]]
+    environment.apply(grid, _require_int(data.get("turn", 0), "turn", 0, MAX_COUNTER))
+
+
+def _parse_turn(data):
+    """Devuelve el tablero y las mecánicas activas que describe la petición."""
+    width, height = _parse_size(data)
     races = _parse_races(data.get("upgrades", {}))
     organisms = [_parse_organism(item, width, height, races) for item in _require_list(data, "organisms")]
     if not organisms:
@@ -113,14 +170,9 @@ def _parse_turn(data):
 
     rules = _parse_rules(data.get("rules", {}))
     grid = Grid(width, height, organisms)
-    grid.food_probability = _require_probability(
-        data.get("food_probability", DEFAULT_FOOD_PROBABILITY), "food_probability"
-    )
+    _apply_environment(grid, data)
     for item in _require_list(data, "food"):
         grid.get_cell(_parse_position(item, width, height)).has_food = True
-    for item in _require_list(data, "cell_food_probabilities"):
-        cell = grid.get_cell(_parse_position(item, width, height))
-        cell.food_probability = _require_probability(item.get("probability"), "probability")
     return grid, rules
 
 
@@ -134,6 +186,8 @@ def _events(phase, details):
         return {"spawned": [_cell(pos) for pos in details["spawned"]]}
     if phase == "eating":
         return {"meals": [{**meal, "cell": _cell(meal["cell"])} for meal in details["meals"]]}
+    if phase == "deaths":
+        return {"deaths": [{**death, "cell": _cell(death["cell"])} for death in details["deaths"]]}
     if phase == "intentions":
         return {
             "choices": [{"organism": org_id, "to": _cell(pos)} for org_id, pos in details["choices"].items()],
@@ -179,6 +233,15 @@ def _organism_json(org):
     }
 
 
+def _temperatures(grid):
+    """Temperatura de cada celda, fila a fila."""
+    return [round(cell.temperature, 1) for cell in grid.cells.values()]
+
+
+def _modifiers_json(modifiers):
+    return [{"source": m.source, "amount": m.amount} for m in modifiers]
+
+
 def _race_json(race):
     return {
         "id": race.id,
@@ -189,17 +252,19 @@ def _race_json(race):
                 "id": stat_id,
                 "name": name,
                 "base": race.stats[stat_id].base,
-                "modifiers": [{"source": m.source, "amount": m.amount} for m in race.stats[stat_id].modifiers],
+                "modifiers": _modifiers_json(race.stats[stat_id].modifiers),
                 "total": race.stats[stat_id].total,
             }
             for stat_id, name in STATS.items()
         ],
+        "abilities": [name for ability, name in ABILITIES.items() if ability in race.abilities],
     }
 
 
 @api.get("/config")
 def config():
     """Lo que el cliente necesita para empezar: razas, mecánicas y valores por defecto."""
+    environment = Environment()
     return jsonify(
         races=[_race_json(race) for race in RACES.values()],
         rules=[
@@ -212,19 +277,52 @@ def config():
             }
             for rule in RULES
         ],
-        food_probability=DEFAULT_FOOD_PROBABILITY,
+        terrains=[
+            {
+                "id": terrain.id,
+                "name": terrain.name,
+                "description": terrain.description,
+                "color": terrain.color,
+                # Sitio donde no conviene empezar la partida
+                "hostile": terrain.deadly or terrain.required_ability is not None,
+                "combat_modifiers": [
+                    {"stat": STATS[stat_id], "modifiers": _modifiers_json(modifiers)}
+                    for stat_id, modifiers in terrain.combat_modifiers.items()
+                ],
+            }
+            for terrain in TERRAINS.values()
+        ],
+        environment={
+            "food_probability": environment.food_probability,
+            "temperature": environment.temperature,
+            "variation": environment.variation,
+        },
         starting_points=STARTING_POINTS,
         upgrades=[
             {
                 "id": upgrade.id,
                 "name": upgrade.name,
-                "stat": STATS[upgrade.stat],
+                "stat": STATS.get(upgrade.stat),
+                "ability": ABILITIES.get(upgrade.ability),
                 "amount": upgrade.amount,
                 "costs": upgrade.costs,
             }
             for upgrade in UPGRADES.values()
         ],
     )
+
+
+@api.post("/environment")
+def environment():
+    """Temperatura de cada celda en un turno, sin jugarlo."""
+    data = request.get_json(silent=True)
+    try:
+        # Tablero sin organismos: solo interesa el ambiente
+        grid = Grid(*_parse_size(data), empty=True)
+        _apply_environment(grid, data)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(temperatures=_temperatures(grid))
 
 
 @api.post("/upgrade")
@@ -264,5 +362,6 @@ def turn():
         frames=frames,
         organisms=[_organism_json(org) for org in grid.orgs],
         food=[_cell(cell.position) for cell in grid.cells.values() if cell.has_food],
+        temperatures=_temperatures(grid),
         points_earned=POINTS_PER_TURN,
     )

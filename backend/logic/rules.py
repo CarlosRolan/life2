@@ -18,6 +18,10 @@ RULES = (
     Rule("food_spawn", "Aparición de comida", "Las celdas pueden generar comida en cada turno."),
     Rule("eating", "Comer", "Quien termina el turno en una celda con comida se la come.", True),
     Rule("energy", "Energía", "Moverse gasta energía y comer la recupera. Quedarse a cero aún no tiene efecto."),
+    Rule("temperature", "Temperatura mortal",
+         "Mueren si la celda está más fría o más caliente de lo que aguanta su raza.", True),
+    Rule("deadly_cells", "Celdas mortales", "Las celdas de tipo mortal matan a quien entra.", True),
+    Rule("barriers", "Celdas intransitables", "Solo las cruzan las razas con la habilidad necesaria.", True),
     Rule("starvation", "Muerte por hambre", "Mueren al superar los turnos que aguantan sin comer.", implemented=False),
     Rule("combat", "Combate", "Las disputas entre razas pueden hacer daño.", implemented=False),
     Rule("reproduction", "Reproducción", "Los organismos crean otros de su raza.", implemented=False),
@@ -25,4 +29,3 @@ RULES = (
 )
 
 DEFAULT_RULES = {rule.id: rule.default for rule in RULES if rule.implemented}
-DEFAULT_FOOD_PROBABILITY = 0.03

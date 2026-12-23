@@ -25,7 +25,7 @@ El proyecto tiene dos partes separadas:
 
 ## API
 
-`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística), las mecánicas, la tienda y los valores por defecto.
+`GET /api/config` devuelve lo que el cliente necesita para empezar: las razas (con la base, las mejoras y el total de cada estadística), las mecánicas, la tienda, los tipos de celda y el ambiente por defecto.
 
 `POST /api/turn` calcula un turno. No guarda estado: el cliente envía el tablero entero y recibe cómo queda.
 
@@ -35,8 +35,15 @@ El proyecto tiene dos partes separadas:
   "height": 12,
   "organisms": [{"id": 0, "row": 3, "col": 5, "race": "basic", "energy": 20}],
   "food": [{"row": 1, "col": 1}],
-  "food_probability": 0.03,
-  "cell_food_probabilities": [{"row": 4, "col": 4, "probability": 0.5}],
+  "turn": 1,
+  "environment": {
+    "food_probability": 0.03,
+    "temperature": 20,
+    "variation": 2,
+    "oscillation": {"target": 35, "turns": 10},
+    "seed": 7,
+    "cells": [{"row": 4, "col": 4, "food_probability": 0.5, "temperature": 60, "terrain": "deadly"}]
+  },
   "rules": {"movement": true, "food_spawn": true},
   "upgrades": {"basic": {"strength": 1}}
 }
@@ -47,9 +54,14 @@ El proyecto tiene dos partes separadas:
 - Cada organismo lleva también sus contadores: `age`, `turns_without_food`, `meals`, `moves`, `disputes_won` y `disputes_lost`. Hay que devolverlos en la petición siguiente.
 - Si algo no es válido responde `400` con `{"error": "..."}`.
 
-`upgrades` son los niveles comprados de cada raza.
+`upgrades` son los niveles comprados de cada raza. En `environment`:
 
-La respuesta tiene `organisms`, `food`, `points_earned` (puntos ganados en el turno) y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
+- `temperature` es la media del tablero, en °C, y `variation` lo que se alejan de ella las celdas, de promedio.
+- `oscillation` lleva la media hasta `target` en `turns` turnos y la devuelve en otros tantos, según `turn`. Sin ella, la media no cambia.
+- `seed` decide qué zonas son más frías o más cálidas. Hay que enviar la misma en toda la partida.
+- `cells` son las celdas con valores propios. Cada una lleva solo los que cambia.
+
+La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a fila), `points_earned` (puntos ganados en el turno) y `frames`, una por fase. Cada una lleva `phase`, `cells` (celdas ocupadas o marcadas) y `events`:
 
 | `phase` | `events` |
 | --- | --- |
@@ -57,9 +69,12 @@ La respuesta tiene `organisms`, `food`, `points_earned` (puntos ganados en el tu
 | `intentions` | `choices` (celda elegida por cada uno), `conflicts` (celdas en disputa), `blocked` (sin salida) |
 | `conflicts` | `resolved`: `cell`, `winner` y `losers` de cada disputa |
 | `moves` | `moves`: `organism`, `from` y `to` |
+| `deaths` | `deaths`: `organism`, `cell`, `cause` (`heat`, `cold` o `deadly_cell`) y `temperature`. Solo aparece si muere alguien |
 | `eating` | `meals`: `organism` y `cell` |
 
 `intentions` y `conflicts` se repiten mientras queden disputas. Las fases de una mecánica desactivada no aparecen.
+
+`POST /api/environment` devuelve `temperatures` sin jugar el turno. Recibe `width`, `height`, `turn` y `environment`.
 
 `POST /api/upgrade` compra un nivel de una mejora. Recibe `race`, `upgrade`, `points` y `levels` (los niveles que ya tiene esa raza), y devuelve `points`, `levels` y `race` actualizados.
 
@@ -67,6 +82,9 @@ La respuesta tiene `organisms`, `food`, `points_earned` (puntos ganados en el tu
 
 - **Mecánicas**: `backend/logic/rules.py`. La página muestra sola las que añadas ahí.
 - **Razas y estadísticas**: `backend/organism/race.py`. El total de cada estadística es la base más sus mejoras.
+- **Ambiente**: `backend/logic/environment.py`. Comida y temperatura.
+- **Tipos de celda**: `backend/logic/terrain.py`. Cada tipo dice si mata, qué habilidad pide para entrar y cómo modifica el combate. Su dibujo está en `TERRAIN_MARKS`, en `frontend/app.js`.
+- **Combate** (sin hacer): `backend/logic/combat.py` ya calcula las estadísticas de un organismo con los modificadores de su celda.
 - **Tienda**: `backend/logic/shop.py`. Precios, mejoras y puntos por turno.
 
 ## Uso
@@ -106,6 +124,9 @@ Desplegar: importa el repositorio en https://vercel.com/new y pulsa **Deploy**. 
 │   │   ├── grid.py
 │   │   ├── rules.py         # Mecánicas activables
 │   │   ├── shop.py          # Puntos y mejoras
+│   │   ├── environment.py   # Comida y temperatura
+│   │   ├── terrain.py       # Tipos de celda
+│   │   ├── combat.py        # Preparado para el combate
 │   │   └── simulation.py    # Fases del turno
 │   ├── organism/
 │   │   ├── organism.py

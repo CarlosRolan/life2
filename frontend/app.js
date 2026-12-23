@@ -20,6 +20,7 @@ const PHASES = {
   intentions: "eligen celda",
   conflicts: "se resuelven las disputas",
   moves: "se mueven",
+  deaths: "mueren",
   eating: "comen",
   idle: "no pasa nada",
 };
@@ -35,6 +36,7 @@ const FIELDS = [
   ["Edad", (o) => plural(o.age, "turno", "turnos")],
   ["Energía", (o) => `${o.energy} de ${stat(o, "max_energy")}`],
   ["Turnos sin comer", (o) => `${o.turns_without_food} de ${amount(stat(o, "max_turns_without_food"))}`],
+  ["Temperatura", (o) => `${degrees(temperatureAt(o))} (aguanta de ${stat(o, "min_temperature")} a ${stat(o, "max_temperature")})`],
   ["Comidas", (o) => o.meals],
   ["Movimientos", (o) => o.moves],
   ["Disputas", (o) => `ganadas ${o.disputes_won}, perdidas ${o.disputes_lost}`],
@@ -49,8 +51,12 @@ let shopUpgrades = [];
 let startingPoints = 0;
 let activeRules = {};
 let food = new Set(); // celdas con comida, como "fila,columna"
-const cellProbabilities = new Map(); // celdas con probabilidad propia, de 0 a 100
-const picked = new Set(); // celdas elegidas para cambiar su probabilidad
+let temperatures = []; // de cada celda, fila a fila
+let terrains = new Map(); // id -> tipo de celda que describe el backend
+let seed = 0; // decide qué zonas del tablero son más frías o más cálidas
+let deaths = new Map(); // id -> cómo murió
+const cellSettings = new Map(); // celda -> lo que tiene distinto del tablero
+const picked = new Set(); // celdas elegidas para cambiarlas
 let picking = false;
 
 const keyOf = (cell) => `${cell.row},${cell.col}`;
@@ -58,10 +64,17 @@ const cellOf = (key) => {
   const [row, col] = key.split(",").map(Number);
   return { row, col };
 };
+const allCells = () =>
+  Array.from({ length: size * size }, (_, i) => ({ row: Math.floor(i / size), col: i % size }));
+const temperatureAt = (cell) => temperatures[cell.row * size + cell.col] ?? 0;
+const degrees = (value) => `${value.toLocaleString("es", { maximumFractionDigits: 1 })} °C`;
+const foodProbabilityAt = (cell) =>
+  cellSettings.get(keyOf(cell))?.food_probability ?? Number($("food-probability").value) / 100;
+const terrainAt = (cell) => terrains.get(cellSettings.get(keyOf(cell))?.terrain ?? "normal");
 const amount = (value) => (value === null ? "∞" : value);
 const stat = (organism, id) => races.get(organism.race).stats.find((s) => s.id === id).total;
 
-let size, organisms, turn, nodes, marks, zones, foodLayer, pickLayer;
+let size, organisms, turn, nodes, marks, zones, foodLayer, labels, pickLayer;
 let states; // id -> estado en la fase que se está viendo
 let selected = null;
 let current = null; // turno que se está viendo: resultado del backend y fase actual
@@ -88,15 +101,16 @@ function say(text, isError = false) {
 }
 
 function randomOrganisms(count) {
-  const cells = Array.from({ length: size * size }, (_, i) => i);
-  for (let i = 0; i < count; i++) {
+  // Nadie empieza en una celda mortal o intransitable
+  const cells = allCells().filter((cell) => !terrainAt(cell).hostile);
+  const total = Math.min(count, cells.length);
+  for (let i = 0; i < total; i++) {
     const j = i + Math.floor(Math.random() * (cells.length - i));
     [cells[i], cells[j]] = [cells[j], cells[i]];
   }
-  return cells.slice(0, count).map((cell, id) => ({
+  return cells.slice(0, total).map((cell, id) => ({
     id,
-    row: Math.floor(cell / size),
-    col: cell % size,
+    ...cell,
     race: FIRST_RACE,
     energy: stat({ race: FIRST_RACE }, "max_energy"),
     ...Object.fromEntries(COUNTERS.map((name) => [name, 0])),
@@ -128,6 +142,9 @@ function showInfo() {
   const organism = organisms.find((o) => o.id === selected);
   $("info-empty").hidden = Boolean(organism);
   $("info-card").hidden = !organism;
+  $("info-empty").textContent = deaths.has(selected)
+    ? `El organismo ${selected} ha muerto: ${deaths.get(selected)}.`
+    : "Pulsa un organismo para ver su información.";
   if (!organism) return;
   $("info-title").textContent = `Organismo ${organism.id}`;
   $("info-fields").replaceChildren(
@@ -158,15 +175,16 @@ function restart() {
   points = startingPoints;
   levels = {};
   races = new Map(baseRaces.map((race) => [race.id, race]));
-  stop();
   const newSize = Number($("size").value);
   if (newSize !== size) {
     // Las celdas elegidas solo valen para el tablero en el que se eligieron
-    cellProbabilities.clear();
+    cellSettings.clear();
     picked.clear();
   }
   size = newSize;
   food = new Set();
+  deaths = new Map();
+  seed = Math.floor(Math.random() * 1e6);
   organisms = randomOrganisms(Number($("count").value));
   turn = 0;
   nodes = new Map();
@@ -179,6 +197,7 @@ function restart() {
   for (let i = 1; i < size; i++) lines += `M${i} 0V${size}M0 ${i}H${size}`;
   svg("path", { d: lines, class: "grid" }, board);
   zones = svg("g", {}, board);
+  labels = svg("g", {}, board);
   foodLayer = svg("g", {}, board);
   marks = svg("g", {}, board);
 
@@ -201,12 +220,14 @@ function restart() {
   }
   pickLayer = svg("g", {}, board);
   drawFood();
+  refreshEnvironment();
   drawZones();
   showRaces();
   showShop();
   $("log").replaceChildren();
   $("log-empty").hidden = false;
   showInfo();
+  stop();
   $("turn").textContent = "Turno 0";
   say("Cada organismo elige una celda vecina. Si dos eligen la misma, solo uno se mueve a ella.");
 }
@@ -230,11 +251,18 @@ function drawFrame(frame) {
   }
 }
 
+const CAUSES = {
+  heat: (death) => `de calor, a ${degrees(death.temperature)}`,
+  cold: (death) => `de frío, a ${degrees(death.temperature)}`,
+  deadly_cell: () => "en una celda mortal",
+};
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function describe({ phase, events }) {
   if (phase === "idle") return "No ha pasado nada: las mecánicas que mueven el turno están desactivadas.";
   if (phase === "food") return `Aparece comida en ${plural(events.spawned.length, "celda", "celdas")}.`;
+  if (phase === "deaths") return `${plural(events.deaths.length, "organismo muere", "organismos mueren")}.`;
   if (phase === "eating") return `${plural(events.meals.length, "organismo ha comido", "organismos han comido")}.`;
   if (phase === "moves") {
     return `${plural(events.moves.length, "organismo se ha movido", "organismos se han movido")}.`;
@@ -272,6 +300,16 @@ function explainPhase({ phase, events }, isFirstChoice) {
       title: "Aparece comida",
       summary: `Hay comida nueva en ${plural(events.spawned.length, "celda", "celdas")}.`,
       lines: events.spawned.map((cell) => [`Celda ${position(cell)}`]),
+    };
+  }
+  if (phase === "deaths") {
+    return {
+      title: "Mueren",
+      summary: `${plural(events.deaths.length, "organismo muere", "organismos mueren")}.`,
+      lines: events.deaths.map((death) => [
+        organismRef(death.organism),
+        ` muere ${CAUSES[death.cause](death)}, en ${position(death.cell)}`,
+      ]),
     };
   }
   if (phase === "eating") {
@@ -336,7 +374,7 @@ function renderPhase(record, index) {
 // Añade un turno al registro. Las fases solo se dibujan con el turno abierto,
 // para que una partida larga no llene la página de elementos.
 function logTurn(number) {
-  const record = { phases: [], summary: element("span", {}), list: element("ol", {}) };
+  const record = { number, phases: [], summary: element("span", {}), list: element("ol", {}) };
   record.entry = element(
     "details",
     { open: true },
@@ -356,13 +394,15 @@ function renderRecord(record) {
   const { phases, entry, list, summary } = record;
   const disputes = phases.reduce((total, p) => total + (p.events.conflicts?.length ?? 0), 0);
   const eating = phases.find((p) => p.phase === "eating");
+  const dying = phases.find((p) => p.phase === "deaths");
   summary.textContent =
     plural(disputes, "disputa", "disputas") +
-    (eating ? `, ${plural(eating.events.meals.length, "comida", "comidas")}` : "");
+    (eating ? `, ${plural(eating.events.meals.length, "comida", "comidas")}` : "") +
+    (dying ? `, ${plural(dying.events.deaths.length, "muerte", "muertes")}` : "");
   list.replaceChildren(...(entry.open ? phases.map((_, index) => renderPhase(record, index)) : []));
 }
 
-// --- Comida ---
+// --- Ambiente ---
 
 function drawFood() {
   showFoodStatus();
@@ -377,29 +417,162 @@ function showFoodStatus() {
   $("legend-food").hidden = !activeRules.food_spawn && food.size === 0;
 }
 
+// Dibujo de cada tipo de celda. Los tipos sin dibujo solo cambian de color.
+const TERRAIN_MARKS = {
+  deadly: "M.5 .2 .82 .78H.18ZM.5 .42V.58M.5 .67V.68",
+  barrier: "M.15 .5 .5 .15M.15 .85 .85 .15M.5 .85 .85 .5",
+};
+
+// Azul por debajo de 20 °C y rojo por encima, más intenso cuanto más lejos
+function temperatureColor(value) {
+  const strength = Math.min(1, Math.abs(value - 20) / 35);
+  return { fill: value < 20 ? "#58b4ff" : "#ff5a36", "fill-opacity": (0.08 + 0.8 * strength).toFixed(2) };
+}
+
 function drawZones() {
+  const layer = $("layer").value;
   zones.replaceChildren();
-  for (const [key, percent] of cellProbabilities) {
-    const { row, col } = cellOf(key);
-    svg("rect", { class: "zone", x: col, y: row, width: 1, height: 1, "fill-opacity": 0.12 + percent / 200 }, zones);
+  labels.replaceChildren();
+  for (const cell of allCells()) {
+    const { row, col } = cell;
+    const terrain = terrainAt(cell);
+    const square = { x: col, y: row, width: 1, height: 1 };
+    if (terrain.color) {
+      svg("rect", { ...square, fill: terrain.color }, zones);
+      const mark = TERRAIN_MARKS[terrain.id];
+      if (mark) svg("path", { class: "terrain-mark", d: mark, transform: `translate(${col} ${row})` }, zones);
+    }
+    if (layer === "none") continue;
+    const percent = Math.round(foodProbabilityAt(cell) * 100);
+    const color =
+      layer === "temperature"
+        ? temperatureColor(temperatureAt(cell))
+        : { class: "zone", "fill-opacity": percent ? 0.12 + percent / 130 : 0 };
+    svg("rect", { ...square, ...color }, zones);
+    // En tableros grandes los números no se podrían leer
+    if (size <= 16) {
+      const text = layer === "temperature" ? `${Math.round(temperatureAt(cell))}°` : `${percent}%`;
+      svg("text", { class: "cell-label", x: col + 0.95, y: row + 0.93 }, labels).textContent = text;
+    }
   }
+
   pickLayer.replaceChildren();
-  if (picking) {
-    for (const [key, percent] of cellProbabilities) {
-      const { row, col } = cellOf(key);
-      svg("text", { class: "percent", x: col + 0.5, y: row + 0.5 }, pickLayer).textContent = `${percent}%`;
-    }
-    for (const { row, col } of [...picked].map(cellOf)) {
-      svg("rect", { class: "picked", x: col + 0.05, y: row + 0.05, width: 0.9, height: 0.9 }, pickLayer);
-    }
+  for (const { row, col } of [...picked].map(cellOf)) {
+    svg("rect", { class: "picked", x: col + 0.05, y: row + 0.05, width: 0.9, height: 0.9 }, pickLayer);
   }
-  $("zone-summary").textContent = cellProbabilities.size
-    ? `${plural(cellProbabilities.size, "celda tiene", "celdas tienen")} su propia probabilidad. Se ven en verde.`
-    : "Todas las celdas usan la probabilidad del tablero.";
-  $("zone-count").textContent = picked.size
-    ? `${plural(picked.size, "celda elegida", "celdas elegidas")}.`
-    : "Pulsa una celda, o arrastra sobre el tablero para elegir una zona.";
+  showEnvironment();
+}
+
+function showEnvironment() {
+  const layer = $("layer").value;
+  $("layer-legend").hidden = layer === "none";
+  $("layer-legend").textContent =
+    layer === "temperature"
+      ? "Azul: por debajo de 20 °C. Rojo: por encima."
+      : "Verde más intenso: más probabilidad de que aparezca comida.";
+
+  const mean = temperatures.reduce((sum, value) => sum + value, 0) / (temperatures.length || 1);
+  $("temperature-now").textContent = temperatures.length
+    ? `Ahora: media de ${degrees(mean)}, de ${degrees(Math.min(...temperatures))} a ${degrees(Math.max(...temperatures))}.`
+    : "";
+
+  const used = new Set(allCells().map(terrainAt).filter((terrain) => terrain.color));
+  $("legend-terrains").hidden = used.size === 0;
+  $("legend-terrains").replaceChildren(
+    ...[...used].flatMap((terrain) => {
+      const color = element("i", { className: "terrain" });
+      color.style.background = terrain.color;
+      return [color, element("span", {}, `Celda ${terrain.name.toLowerCase()}`)];
+    }),
+  );
+
+  $("zone-summary").textContent = cellSettings.size
+    ? `${plural(cellSettings.size, "celda tiene", "celdas tienen")} valores propios.`
+    : "Todas las celdas usan los valores del tablero.";
+  $("zone-count").textContent = describePicked();
   for (const id of ["zone-apply", "zone-reset", "zone-clear"]) $(id).disabled = picked.size === 0;
+}
+
+function describePicked() {
+  if (picked.size === 0) return "Pulsa una celda, o arrastra sobre el tablero para elegir una zona.";
+  if (picked.size > 1) return `${picked.size} celdas elegidas.`;
+  const cell = cellOf([...picked][0]);
+  const percent = Math.round(foodProbabilityAt(cell) * 100);
+  return (
+    `Celda ${position(cell)}: ${terrainAt(cell).name.toLowerCase()}, ` +
+    `${degrees(temperatureAt(cell))}, ${percent} % de comida.`
+  );
+}
+
+function environmentSettings() {
+  return {
+    food_probability: Number($("food-probability").value) / 100,
+    temperature: Number($("temperature").value),
+    variation: Number($("variation").value),
+    oscillation: $("oscillates").checked
+      ? { target: Number($("target").value), turns: Number($("target-turns").value) }
+      : null,
+    seed,
+    cells: [...cellSettings].map(([key, settings]) => ({ ...cellOf(key), ...settings })),
+  };
+}
+
+// Pide al backend la temperatura de cada celda con los ajustes de ahora
+let environmentRequest = 0;
+async function refreshEnvironment() {
+  const mine = ++environmentRequest;
+  try {
+    const result = await post("/api/environment", {
+      width: size,
+      height: size,
+      turn,
+      environment: environmentSettings(),
+    });
+    if (mine !== environmentRequest) return;
+    temperatures = result.temperatures;
+    drawZones();
+    showInfo();
+  } catch (error) {
+    console.error(error);
+    if (mine === environmentRequest) say("No se pudo actualizar el ambiente. Comprueba la conexión.", true);
+  }
+}
+
+function changePicked(value) {
+  const property = $("zone-property").value;
+  for (const key of picked) {
+    const settings = { ...cellSettings.get(key) };
+    if (value === undefined) delete settings[property];
+    else settings[property] = value;
+    if (Object.keys(settings).length) cellSettings.set(key, settings);
+    else cellSettings.delete(key);
+  }
+  // Se muestra en el tablero lo que se acaba de cambiar
+  if (property === "temperature") $("layer").value = "temperature";
+  if (property === "food_probability") $("layer").value = "food";
+  drawZones();
+  refreshEnvironment();
+}
+
+function zoneValue() {
+  return {
+    terrain: () => $("zone-terrain").value,
+    temperature: () => Number($("zone-temperature").value),
+    food_probability: () => Number($("zone-food").value) / 100,
+  }[$("zone-property").value]();
+}
+
+function showZoneProperty() {
+  for (const group of document.querySelectorAll("[data-property]")) {
+    group.hidden = group.dataset.property !== $("zone-property").value;
+  }
+  const terrain = terrains.get($("zone-terrain").value);
+  const combat = terrain.combat_modifiers.length
+    ? terrain.combat_modifiers
+        .map(({ stat: name, modifiers }) => `${name}: ${modifiers.map((m) => signed(m.amount)).join(", ")}`)
+        .join(". ")
+    : "Not implemented yet";
+  $("zone-terrain-info").textContent = `${terrain.description} Modificadores en combate: ${combat}.`;
 }
 
 function setPicking(value) {
@@ -455,6 +628,8 @@ board.addEventListener("pointercancel", () => (drag = null));
 
 // --- Razas ---
 
+const signed = (value) => (value > 0 ? `+${value}` : String(value));
+
 function average(members, name) {
   const total = members.reduce((sum, organism) => sum + organism[name], 0);
   return (total / members.length).toLocaleString("es", { maximumFractionDigits: 1 });
@@ -478,6 +653,7 @@ function showRaces() {
     }),
   );
   $("view-races").replaceChildren(...present.map(({ race, members }) => raceDetails(race, members)));
+  if (present.length === 0) $("view-races").textContent = "No queda ningún organismo vivo.";
 }
 
 function swatch(race) {
@@ -504,7 +680,7 @@ function table(caption, head, rows) {
 
 function raceDetails(race, members) {
   const upgrades = (s) =>
-    s.modifiers.map((m) => `${m.source}: ${m.amount > 0 ? "+" : ""}${m.amount}`).join(", ") || "Ninguna";
+    s.modifiers.map((m) => `${m.source}: ${signed(m.amount)}`).join(", ") || "Ninguna";
   const sum = (name) => members.reduce((total, organism) => total + organism[name], 0);
   const live = [
     ["Energía", "energy"],
@@ -520,6 +696,7 @@ function raceDetails(race, members) {
     {},
     element("h2", {}, swatch(race), `Raza ${race.name}`),
     element("p", {}, `${plural(members.length, "organismo", "organismos")} en el tablero.`),
+    element("p", {}, `Habilidades: ${race.abilities.join(", ") || "ninguna"}.`),
     table(
       "De dónde sale cada estadística",
       ["Estadística", "Base", "Mejoras", "Total"],
@@ -592,7 +769,9 @@ function shopItem(race, upgrade) {
     "div",
     { className: "upgrade" },
     element("h3", {}, upgrade.name),
-    element("p", {}, `${upgrade.stat}: +${upgrade.amount} por nivel. Nivel ${level} de ${upgrade.costs.length}.`),
+    element("p", {}, upgrade.ability
+        ? `${upgrade.ability}. ${level ? "Comprada" : "Sin comprar"}.`
+        : `${upgrade.stat}: ${signed(upgrade.amount)} por nivel. Nivel ${level} de ${upgrade.costs.length}.`),
     button,
   );
 }
@@ -622,7 +801,7 @@ async function buy(race, upgrade) {
 
 // --- Pestañas ---
 
-const TABS = ["history", "races", "shop"];
+const TABS = ["history", "races", "shop", "environment"];
 
 function openTab(name) {
   for (const tab of TABS) {
@@ -630,13 +809,13 @@ function openTab(name) {
     $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
     $(`view-${tab}`).hidden = tab !== name;
   }
+  if (name !== "environment" && picking) setPicking(false);
 }
 
 function toggleDebugger(open) {
   $("debugger-toggle").setAttribute("aria-expanded", open);
   $("debugger-content").hidden = !open;
   document.querySelector("main").classList.toggle("debugging", open);
-  if (!open && picking) setPicking(false);
 }
 
 // --- Turnos y fases ---
@@ -659,14 +838,13 @@ const requestTurn = () =>
     rules: activeRules,
     upgrades: levels,
     food: [...food].map(cellOf),
-    food_probability: Number($("food-probability").value) / 100,
-    cell_food_probabilities: [...cellProbabilities].map(([key, percent]) => ({
-      ...cellOf(key),
-      probability: percent / 100,
-    })),
+    turn: turn + 1,
+    environment: environmentSettings(),
   });
 
 const turnFinished = () => !current || current.index === current.result.frames.length - 1;
+
+const extinct = () => organisms.length === 0;
 
 // Pone el tablero como estaba al terminar una fase del turno actual. Siempre se
 // calcula desde el principio del turno, así que sirve para avanzar y para volver.
@@ -678,12 +856,19 @@ function showPhase(index) {
 
   organisms = before.organisms.map((organism) => ({ ...organism }));
   food = new Set(before.food);
+  deaths = new Map(before.deaths);
+  temperatures = result.temperatures;
+  environmentRequest++; // descarta ajustes pedidos antes que este turno
   for (const { events } of seen) {
     for (const move of events.moves ?? []) {
       Object.assign(organisms.find((o) => o.id === move.organism), move.to);
     }
     events.spawned?.forEach((cell) => food.add(keyOf(cell)));
     events.meals?.forEach((meal) => food.delete(keyOf(meal.cell)));
+    for (const death of events.deaths ?? []) {
+      organisms = organisms.filter((o) => o.id !== death.organism);
+      deaths.set(death.organism, `turno ${record.number}, ${CAUSES[death.cause](death)}`);
+    }
   }
   // Los contadores del turno (edad, energía...) se ven al terminarlo
   if (turnFinished()) {
@@ -699,8 +884,11 @@ function showPhase(index) {
   renderRecord(record);
   drawFood();
   drawFrame(frame);
+  const alive = new Set(organisms.map((o) => o.id));
+  nodes.forEach((node, id) => (node.style.display = alive.has(id) ? "" : "none"));
   organisms.forEach(place);
-  say(describe(frame));
+  drawZones();
+  say(describe(frame) + (extinct() ? " No queda ninguno: empieza de nuevo." : ""));
   showInfo();
   showRaces();
   showControls();
@@ -713,6 +901,7 @@ async function nextPhase() {
     showPhase(current.index + 1);
     return;
   }
+  if (extinct()) return stop();
   loading = true;
   showControls();
   const started = game;
@@ -723,7 +912,7 @@ async function nextPhase() {
     turn++;
     $("turn").textContent = `Turno ${turn}`;
     const previous = current?.record;
-    current = { result, before: { organisms, food }, record: logTurn(turn), index: -1, rewarded: false };
+    current = { result, before: { organisms, food, deaths }, record: logTurn(turn), index: -1, rewarded: false };
     if (previous) renderRecord(previous);
     showPhase(0);
   } catch (error) {
@@ -759,8 +948,10 @@ function stop() {
 function showControls() {
   $("play").textContent = playing ? "Pausar" : "Reproducir";
   $("step").textContent = turnFinished() ? "Avanzar un turno" : "Terminar el turno";
-  $("step").disabled = playing || loading;
-  $("phase-next").disabled = playing || loading;
+  const over = extinct() && turnFinished();
+  $("play").disabled = over && !playing;
+  $("step").disabled = playing || loading || over;
+  $("phase-next").disabled = playing || loading || over;
   $("phase-previous").disabled = playing || loading || !current || current.index === 0;
   $("phase-name").textContent = current
     ? `Fase ${current.index + 1} de ${current.result.frames.length}: ${PHASES[current.result.frames[current.index].phase]}`
@@ -780,8 +971,12 @@ function syncSettings() {
   $("size-value").textContent = `${side} × ${side}`;
   $("count-value").textContent = $("count").value;
   $("speed-value").textContent = $("speed").value;
-  $("food-probability-value").textContent = `${$("food-probability").value} %`;
-  $("zone-probability-value").textContent = `${$("zone-probability").value} %`;
+  for (const id of ["food-probability", "zone-food"]) $(`${id}-value`).textContent = `${$(id).value} %`;
+  for (const id of ["temperature", "variation", "target", "zone-temperature"]) {
+    $(`${id}-value`).textContent = `${$(id).value} °C`;
+  }
+  $("target-turns-value").textContent = plural(Number($("target-turns").value), "turno", "turnos");
+  $("oscillation").hidden = !$("oscillates").checked;
 }
 
 $("play").addEventListener("click", () => (playing ? stop() : play()));
@@ -805,19 +1000,23 @@ $("settings").addEventListener("submit", (event) => {
   restart();
 });
 
-$("food-probability").addEventListener("input", syncSettings);
-$("zone-probability").addEventListener("input", syncSettings);
+for (const id of ["food-probability", "temperature", "variation", "oscillates", "target", "target-turns"]) {
+  $(id).addEventListener("input", () => {
+    syncSettings();
+    drawZones();
+    if (id !== "food-probability") refreshEnvironment();
+  });
+}
+for (const id of ["zone-food", "zone-temperature"]) $(id).addEventListener("input", syncSettings);
+for (const id of ["zone-property", "zone-terrain"]) $(id).addEventListener("change", showZoneProperty);
+$("layer").addEventListener("change", drawZones);
 $("pick").addEventListener("click", () => setPicking(!picking));
 $("zone-apply").addEventListener("click", () => {
-  picked.forEach((key) => cellProbabilities.set(key, Number($("zone-probability").value)));
-  picked.clear();
-  drawZones();
+  const value = zoneValue();
+  // El tipo normal es no tener ninguno propio
+  changePicked(value === "normal" ? undefined : value);
 });
-$("zone-reset").addEventListener("click", () => {
-  picked.forEach((key) => cellProbabilities.delete(key));
-  picked.clear();
-  drawZones();
-});
+$("zone-reset").addEventListener("click", () => changePicked(undefined));
 $("zone-clear").addEventListener("click", () => {
   picked.clear();
   drawZones();
@@ -841,7 +1040,14 @@ async function start() {
     baseRaces = config.races;
     shopUpgrades = config.upgrades;
     startingPoints = config.starting_points;
-    $("food-probability").value = Math.round(config.food_probability * 100);
+    terrains = new Map(config.terrains.map((terrain) => [terrain.id, terrain]));
+    $("zone-terrain").replaceChildren(
+      ...config.terrains.map((terrain) => element("option", { value: terrain.id }, terrain.name)),
+    );
+    $("food-probability").value = Math.round(config.environment.food_probability * 100);
+    $("temperature").value = config.environment.temperature;
+    $("variation").value = config.environment.variation;
+    showZoneProperty();
     showRules(config.rules);
   } catch (error) {
     console.error(error);
@@ -855,6 +1061,6 @@ async function start() {
 }
 
 // Hasta tener la configuración del backend no hay partida que controlar
-const CONTROLS = "#play, #step, .stepper button, #settings input, #settings button, #debugger button";
+const CONTROLS = "#play, #step, .stepper button, #settings input, #settings button, #debugger button, #pick";
 for (const control of document.querySelectorAll(CONTROLS)) control.disabled = true;
 start();

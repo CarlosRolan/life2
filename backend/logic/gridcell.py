@@ -2,6 +2,7 @@ from enum import Enum
 from typing import Optional, Tuple, TYPE_CHECKING
 
 from backend.cmd.cmd import ColorCmd, my_debug
+from backend.logic.terrain import NORMAL, Terrain
 if TYPE_CHECKING:
     from ..organism.organism import Organism
 
@@ -35,6 +36,10 @@ class GridCell:
         self.has_food: bool = False
         # Probabilidad propia de generar comida; None = usa la del tablero
         self.food_probability: Optional[float] = None
+        self.terrain: Terrain = NORMAL
+        self.temperature: float = 0.0
+        # Temperatura propia que no depende del ambiente; None = sigue al tablero
+        self.fixed_temperature: Optional[float] = None
         # REDUNDANT
         
         
