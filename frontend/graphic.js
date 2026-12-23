@@ -75,12 +75,12 @@ class GraphicBoard {
     for (const cell of this.cells.values()) cell.bornAt = now + Math.random() * 500;
   }
 
-  // Anima hasta el final de un turno: primero nadan, luego pelean y al final comen.
+  // Anima hasta el final de un turno: primero nadan, luego comen y al final pelean.
   // `dead` son los que mueren, con la celda y la causa. `meals` dice quién se come cada comida.
   update({ organisms, food, dead, attacks = [], dropped = new Set(), meals = new Map(), duration, colorOf }) {
     const now = performance.now();
     // Si hay pelea, llegan antes para que dé tiempo a verla
-    const swim = duration * (attacks.length ? 0.6 : 1);
+    const swim = duration * (attacks.length ? 0.5 : 1);
     for (const organism of organisms) this.send(organism, now, swim, duration, colorOf(organism));
     for (const { cause, ...death } of dead) {
       const cell = this.cells.get(death.id);
@@ -96,7 +96,7 @@ class GraphicBoard {
       const loser = this.cells.get(victim);
       if (!winner || !loser) return;
       // En el mismo orden en que ocurren, para que nadie ataque después de muerto
-      const at = now + duration * (0.5 + (0.2 * i) / attacks.length);
+      const at = now + duration * (0.6 + (0.15 * i) / attacks.length);
       const hit = at + lasts / 2;
       winner.lunge = { target: loser, at, lasts, push: duel ? 0.45 : 0.6 };
       // En un duelo se embisten los dos a la vez
@@ -109,9 +109,9 @@ class GraphicBoard {
       });
     });
 
-    // La comida sale al empezar el turno y se la comen al final, cuando llegan a ella
+    // La comida sale al empezar el turno y se la comen al llegar a ella
     const eat = (key, item) => {
-      item.eatenAt = now + duration * 0.85;
+      item.eatenAt = now + swim * 0.9;
       item.eater = this.cells.get(meals.get(key));
       if (item.eater) item.eater.gulpAt = item.eatenAt + 300;
     };

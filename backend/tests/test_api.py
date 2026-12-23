@@ -169,6 +169,25 @@ class TurnTest(unittest.TestCase):
             Simulation(Grid(5, 5, [alone])).pass_turn_2()
             self.assertEqual(alone.position[1], 2)
 
+    def test_only_those_who_did_not_find_food_attack(self):
+        # Empiezan el turno con el gasto de un turno ya hecho; solo el 0 encuentra comida
+        for _ in range(20):
+            data, attacks, energies = self.fight(
+                [MAX_ENERGY - 1, MAX_ENERGY - 1], food=[{"row": 1, "col": 0}], rules={"energy": True}
+            )
+            self.assertEqual([(a["attacker"], a["victim"], a["duel"]) for a in attacks], [(1, 0, False)])
+            self.assertEqual([f["phase"] for f in data["frames"]], ["food", "eating", "combat"])
+            # El gasto es lo último del turno: el atacante llega a llenarse y termina con uno menos
+            self.assertEqual(energies, {0: MAX_ENERGY - 2, 1: MAX_ENERGY - 1})
+
+    def test_first_attacks_come_on_the_second_turn(self):
+        full = [{"id": 0, "row": 1, "col": 0}, {"id": 1, "row": 1, "col": 1}]
+        still = {"movement": False, "food_spawn": False}
+        first = self.play(organisms=full, rules=still)
+        self.assertEqual(first["frames"], [])
+        second = self.play(organisms=first["organisms"], rules=still)
+        self.assertEqual([f["phase"] for f in second["frames"]], ["combat"])
+
     def test_mutual_attack_is_a_duel_with_even_odds(self):
         random.seed(3)
         wins = 0

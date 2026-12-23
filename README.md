@@ -70,8 +70,10 @@ La respuesta tiene `organisms`, `food`, `temperatures` (la de cada celda, fila a
 | `conflicts` | `resolved`: `cell`, `winner` y `losers` de cada disputa |
 | `moves` | `moves`: `organism`, `from` y `to` |
 | `deaths` | `deaths`: `organism`, `cell`, `cause` (`heat`, `cold`, `deadly_cell` o `hunger`) y `temperature`. Sale después de moverse, por el ambiente, y al final del turno, por hambre. Solo aparece si muere alguien |
-| `combat` | `attacks`: `attacker` (quien roba), `victim`, `from`, `to`, `duel` y `stolen`. `deaths`: como los de arriba, con `cause` `combat` y `killer`. `dropped`: celdas donde queda comida. Solo aparece si hay ataques |
 | `eating` | `meals`: `organism` y `cell` |
+| `combat` | `attacks`: `attacker` (quien roba), `victim`, `from`, `to`, `duel` y `stolen`. `deaths`: como los de arriba, con `cause` `combat` y `killer`. `dropped`: celdas donde queda comida. Solo aparece si hay ataques |
+
+El orden de un turno es: aparece comida, se mueven, mueren por el ambiente, comen, pelean y gastan la energía del turno.
 
 `intentions` y `conflicts` se repiten mientras queden disputas. Las fases de una mecánica desactivada no aparecen.
 

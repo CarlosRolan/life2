@@ -18,7 +18,7 @@ class Simulation:
 
     def __init__(self, grid_: Grid = None, on_phase: Optional[Callable[[str, dict], None]] = None, rules: Optional[Dict[str, bool]] = None) :
         self._rules = {**DEFAULT_RULES, **(rules or {})}
-        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "deaths", "combat", "eating")
+        # Se llama al terminar cada fase del turno ("food", "intentions", "conflicts", "moves", "deaths", "eating", "combat")
         # con el nombre de la fase y un dict que explica lo que ha pasado en ella
         self._on_phase = on_phase
         
@@ -312,16 +312,18 @@ class Simulation:
         deaths = self._die()
         if deaths:
             self._notify_phase("deaths", {"deaths": deaths})
-        if self._rules["combat"]:
-            combat = fight(self._grid, use_strength=self._rules["dispute_strength"])
-            if combat["attacks"]:
-                self._notify_phase("combat", combat)
         if self._rules["eating"]:
             food_on_board = any(cell.has_food for cell in self._grid.cells.values())
             meals = self._eat()
             # Sin comida en el tablero la fase no tendría nada que contar
             if food_on_board or self._rules["food_spawn"]:
                 self._notify_phase("eating", {"meals": meals})
+        # Después de comer: quien se ha llenado ya no necesita atacar
+        if self._rules["combat"]:
+            combat = fight(self._grid, use_strength=self._rules["dispute_strength"])
+            if combat["attacks"]:
+                self._notify_phase("combat", combat)
+        # Lo último del turno: el siguiente empieza con la energía ya gastada
         if self._rules["energy"]:
             starved = self._spend_energy()
             if starved:
