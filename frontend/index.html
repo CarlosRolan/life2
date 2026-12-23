@@ -23,7 +23,12 @@
   </aside>
 
   <div class="stage">
-    <svg id="board" role="group" aria-label="Tablero de la simulación"></svg>
+    <div class="boards" role="group" aria-label="Tablero que se ve">
+      <button id="show-live" type="button" aria-pressed="true">Vivo</button>
+      <button id="show-debug" type="button" aria-pressed="false">Debug</button>
+    </div>
+    <canvas id="live" class="board" role="img" aria-label="Organismos moviéndose por el tablero"></canvas>
+    <svg id="board" class="board" role="group" aria-label="Tablero de la simulación, fase a fase"></svg>
 
     <p id="layer-legend" hidden></p>
     <div id="race-legend" class="races-line" aria-label="Razas en el tablero"></div>
@@ -104,7 +109,10 @@
 
     <section class="view" id="view-environment" role="tabpanel" aria-labelledby="tab-environment" hidden>
       <p>Los cambios se aplican en el turno siguiente.</p>
-      <label for="layer">Ver en el tablero</label>
+      <label for="climate">Clima</label>
+      <select id="climate"></select>
+      <p class="hint">De momento solo cambia el fondo del tablero vivo.</p>
+      <label for="layer">Ver en el tablero Debug</label>
       <select id="layer">
         <option value="none">Solo los tipos de celda</option>
         <option value="temperature">Temperatura</option>
@@ -172,6 +180,7 @@
   </div>
 </main>
 <noscript>Activa JavaScript para ver la simulación.</noscript>
+<script src="/live.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
