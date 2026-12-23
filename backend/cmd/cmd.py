@@ -4,12 +4,15 @@ import os
 
 debugging = False
 
-# La API web lo pone a False para no llenar los logs del servidor con la cuadricula
-console_output = True
+# El motor no imprime nada por defecto. Solo lo activa la version de terminal (main.py)
+console_output = False
 
 def set_console_output(enabled: bool):
     global console_output
     console_output = enabled
+
+def console_enabled() -> bool:
+    return console_output
 
 def log(*args):
     if console_output:

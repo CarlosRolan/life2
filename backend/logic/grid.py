@@ -1,7 +1,7 @@
 import random
 from typing import List, Optional, Tuple
 
-from backend.cmd.cmd import ColorCmd, log, my_debug
+from backend.cmd.cmd import ColorCmd, console_enabled, log, my_debug
 from backend.organism.organism import Organism
 from .gridcell import CellState, GridCell
 
@@ -30,6 +30,7 @@ class Grid:
         self._height = height_ if height_ else self._DEFAULT_HEIGHT
         self._width = width_ if width_ else self._DEFAULT_WIDTH
         self._organisms = organisms_ if organisms_ else self._DEFAULT_ORGS_DIAGONAL
+        self._organisms_by_id = {org.id: org for org in self._organisms}
         
         # Probabilidad de que una celda sin comida genere una en cada turno
         self.food_probability: float = 0.0
@@ -91,7 +92,9 @@ class Grid:
         Returns a string representation of the grid as a 2D map,
         using the current state of each GridCell (e.g., '.' for free, 'O' for occupied).
         """
-        log(self.cmd_state)
+        # Construir el texto recorre todo el tablero: solo si se va a imprimir
+        if console_enabled():
+            log(self.cmd_state)
 
     def get_organism_by_id(self, org_id: int) -> Optional[Organism]:
         """
@@ -103,10 +106,7 @@ class Grid:
         Returns:
             Optional[Organism]: The organism or None.
         """
-        for org in self._organisms:
-            if org.id == org_id:
-                return org
-        return None
+        return self._organisms_by_id.get(org_id)
 
     def get_cell(self, 
                     position: Optional[Tuple[int, int]] = None, 

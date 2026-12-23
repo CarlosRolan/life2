@@ -284,8 +284,7 @@ class Simulation:
                 cell_to_move = self._grid.get_cell(pos)
                 cell_to_move.place_org(org_to_move)
                 
-                self.pritn_grid_state()  
-                
+            self.pritn_grid_state()
             log("FASE 4-APLICANDO CAMBIOS-[END]\n")
             
         else:

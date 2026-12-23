@@ -8,6 +8,7 @@ current = os.path.dirname(os.path.abspath(__file__))
 parent = os.path.dirname(current)
 sys.path.insert(0, parent)
 
+from .cmd.cmd import set_console_output
 from .logic.simulation import Simulation
 
 # Ruta al archivo donde se escribirá el grid
@@ -19,6 +20,7 @@ def write_grid_to_file(sim: Simulation, turn: int):
         f.write(sim._grid.str_state)
 
 def main():
+    set_console_output(True)
     sim = Simulation()
     print("Pulsa ENTER para avanzar al siguiente turno. Ctrl+C para salir.\n")
     

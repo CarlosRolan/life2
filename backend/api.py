@@ -6,7 +6,6 @@ serverless, donde la memoria no se conserva entre peticiones.
 """
 from flask import Blueprint, jsonify, request
 
-from backend.cmd.cmd import set_console_output
 from backend.logic.grid import Grid
 from backend.logic.gridcell import CellState
 from backend.logic.rules import DEFAULT_FOOD_PROBABILITY, DEFAULT_RULES, RULES
@@ -20,8 +19,6 @@ MAX_SIZE = 30
 MAX_COUNTER = 10**9
 # Contadores de cada organismo que el cliente guarda entre turnos
 COUNTERS = ("age", "turns_without_food", "meals", "moves", "disputes_won", "disputes_lost")
-
-set_console_output(False)
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
